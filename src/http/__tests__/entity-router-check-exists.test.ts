@@ -65,7 +65,7 @@ function ceMeta(columns: Partial<MetaColumn>[]): never {
     display_field: "name",
     columns: columns.map((c, i) => ({
       key: c.key!,
-      label_key: `x.${c.key}`,
+      label_key: `app.${c.key}`,
       type: "text",
       order: (i + 1) * 10,
       ...c,
