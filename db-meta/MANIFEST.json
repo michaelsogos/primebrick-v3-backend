@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "key_id": "dev-micha-3",
-  "issued_at": "2026-11-26T21:53:15.595Z",
+  "key_id": "dev-micha-2",
+  "issued_at": "2026-11-30T10:25:38.661Z",
   "patches": {
     "00000000000000_init_database": "e7021d5473d69bc024ff2d2ef205215fce2f4f1eca48042ab2acb5bc295b2819",
     "00000000000001_seed_translations_en_gb": "7573061d7dee10bb8a2eb89df0e7fdf0e415368ebad9159d60f06801af1be4c6",
@@ -98,7 +98,8 @@
     "20270101160000_sequence_analyze_unbound": "98b68d32abf350b6276b3a620fb3f07e0cf645da9b0e3bb4c666210d6b846982",
     "20270101170000_i18n_revive_widget_rebuild": "4f1fafbe27ead34b30fe6009271638c5dd2b5699fefd392e8b00d5ea8bec7222",
     "20270101180000_i18n_combo_loading": "56d25cc08e42afec7edc052c5b8fa25c06d8363f817e9fe54bba286488119bdb",
-    "20270101190000_i18n_combo_render_window": "3ee2423d7d1e054506e1e33efc26cfb5e3111f11101b14e45ad185a82f4fa1ea"
+    "20270101190000_i18n_combo_render_window": "3ee2423d7d1e054506e1e33efc26cfb5e3111f11101b14e45ad185a82f4fa1ea",
+    "20270101200000_i18n_write_once_pair_keys": "2d011ecc91c381e863de5a04a5fe773c94aca60479f4b3e7c82fffe9a4dc9d7c"
   },
-  "signature": "TLPb8J2eYjVN9TQPI0tQyQTRejQBdcBJAyhvf4xF5FvxlrdtpgTPCEccpIdYSahW2S3PleIV1c3ZGcbDzPadBw=="
+  "signature": "Nn1bH8xRFIJenCLG2zvWqkxY7YF7tMYFs4jjXElnuo7H5C2iswJCZ6gPcZLqyiwI34Ji6hL8qYsbni/yZhVZBQ=="
 }
