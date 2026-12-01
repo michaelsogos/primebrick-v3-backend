@@ -51,6 +51,22 @@
         "modules/proxy/backend-identity.ts",
         "observability/telemetry.ts"
       ]
+    },
+    "findall-exposure": {
+      "allowPaths": [
+        "controllers/nats-sub/internal-request-routes.ts",
+        "controllers/nats-sub/service-lifecycle-subscriber.ts",
+        "controllers/nats-sub/stale-detection-job.ts",
+        "modules/auth/services/config-entries.service.ts",
+        "modules/proxy/proxy-service.ts",
+        "modules/system/access-inventory.ts",
+        "modules/system/module-discovery.service.ts",
+        "modules/system/service-registry.service.ts",
+        "modules/system/system.service.ts",
+        "modules/system/translations.service.ts",
+        "observability/telemetry.ts",
+        "openapi/aggregated-router.ts"
+      ]
     }
   },
   "i18n_namespaces": [
