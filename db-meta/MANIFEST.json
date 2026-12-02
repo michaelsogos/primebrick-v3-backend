@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "key_id": "dev-micha-2",
-  "issued_at": "2026-12-01T16:50:18.200Z",
+  "key_id": "devin-agent",
+  "issued_at": "2026-12-02T15:32:08.780Z",
   "patches": {
     "00000000000000_init_database": "e7021d5473d69bc024ff2d2ef205215fce2f4f1eca48042ab2acb5bc295b2819",
     "00000000000001_seed_translations_en_gb": "7573061d7dee10bb8a2eb89df0e7fdf0e415368ebad9159d60f06801af1be4c6",
@@ -103,7 +103,8 @@
     "20270101210000_i18n_depends_on_hint_key": "dda4000f21c352918f982130eddb4c29e9dbe495e7ad6f52ccfc2cfd831b1eac",
     "20270101220000_i18n_combo_footer": "31ec5455cf0f530cbb7efa4ddaabff69f1eefc1a7d950be62ed96f893095cbbd",
     "20270102090000_audit_snapshot_public": "857f846a210650ae9c15000c0dc46123d54a413bad14351b1a51a87286c07c3f",
-    "20270102090100_audit_snapshot_system": "82c8a559b440190bb9d040a396aa1b3df31e098828da42cdc350e5a1128c38d4"
+    "20270102090100_audit_snapshot_system": "82c8a559b440190bb9d040a396aa1b3df31e098828da42cdc350e5a1128c38d4",
+    "20270102100000_i18n_op_confirm_reason": "4d18144cdbfa28ebb5a5b922389893f097a947a7dc3fc473ba280fa41490994f"
   },
-  "signature": "PjyFVJ9e7ESjze497z2L3g3x0rCPFD4Vva6CBBqaUEmiWIjQcC7foxPwvrN7IkqRTkG2Af0NTnjfEz9pEuoKDw=="
+  "signature": "UgA25DhFXw8eZVSa74lVL+77VUwSYLIFBDhpf0M4A9gAKE251iEzVujR6Tn5lJB9vXaXgTOfeofbx362W9qaDQ=="
 }
