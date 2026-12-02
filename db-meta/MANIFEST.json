@@ -1,7 +1,7 @@
 {
   "version": 1,
   "key_id": "devin-agent",
-  "issued_at": "2026-12-02T15:32:08.780Z",
+  "issued_at": "2026-12-02T18:52:06.918Z",
   "patches": {
     "00000000000000_init_database": "e7021d5473d69bc024ff2d2ef205215fce2f4f1eca48042ab2acb5bc295b2819",
     "00000000000001_seed_translations_en_gb": "7573061d7dee10bb8a2eb89df0e7fdf0e415368ebad9159d60f06801af1be4c6",
@@ -104,7 +104,8 @@
     "20270101220000_i18n_combo_footer": "31ec5455cf0f530cbb7efa4ddaabff69f1eefc1a7d950be62ed96f893095cbbd",
     "20270102090000_audit_snapshot_public": "857f846a210650ae9c15000c0dc46123d54a413bad14351b1a51a87286c07c3f",
     "20270102090100_audit_snapshot_system": "82c8a559b440190bb9d040a396aa1b3df31e098828da42cdc350e5a1128c38d4",
-    "20270102100000_i18n_op_confirm_reason": "4d18144cdbfa28ebb5a5b922389893f097a947a7dc3fc473ba280fa41490994f"
+    "20270102100000_i18n_op_confirm_reason": "4d18144cdbfa28ebb5a5b922389893f097a947a7dc3fc473ba280fa41490994f",
+    "20270102110000_i18n_bulk_delete_question_soft": "c9719ffe95af221880de9072047d419403252169bbe8878dd149fc2ec598aaae"
   },
-  "signature": "UgA25DhFXw8eZVSa74lVL+77VUwSYLIFBDhpf0M4A9gAKE251iEzVujR6Tn5lJB9vXaXgTOfeofbx362W9qaDQ=="
+  "signature": "zzYtRoliba0Ju9WszyLFYxoz10ZlWpZJ7EMmHSdwx1PiWVQYBN0h5da8y2ZEK8CJjCZXjF3TH5pHOoqklmVjCQ=="
 }
