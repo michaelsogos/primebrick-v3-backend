@@ -124,7 +124,8 @@ export function makeEntityService<TEntity extends Record<string, unknown>>(
     bulkUpdate: (items) => resolve().bulkUpdate(items),
     bulkPurge: (items) => resolve().bulkPurge(items),
     audit: (uuid, page, limit) => resolve().audit(uuid, page, limit),
-    auditActors: async () => (await resolve().auditActors?.()) ?? [],
+    auditActors: async (q) =>
+      (await resolve().auditActors?.(q)) ?? { items: [], page: 1, page_size: 25, total: 0n },
     stream: (query) => resolve().stream(query),
   };
 }
