@@ -22,5 +22,11 @@
     "algo": "ed25519",
     "public_key": "MCowBQYDK2VwAyEAcXYvB8HHJMX2QeaLqNs6lrE5BCRsVrlJiuKt/b5y2Ms=",
     "trust": "dev"
+  },
+  {
+    "key_id": "devin-agent",
+    "algo": "ed25519",
+    "public_key": "MCowBQYDK2VwAyEA8Lc8jPl4YdndRIQTCn6e868Z3L0D4pLn+JXzDelTG24=",
+    "trust": "dev"
   }
 ]

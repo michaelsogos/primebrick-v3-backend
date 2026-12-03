@@ -49,7 +49,7 @@ import { asyncHandler } from "./async-handler.js";
 import { validateBody, validateQuery } from "./validation.js";
 import { ValidationError } from "./api-errors.js";
 import { rbacHandler } from "../modules/auth/rbac.middleware.js";
-import { entityCrudSpec, type Permission } from "@primebrick/sdk";
+import { entityCrudSpec, validateCheckExistsFilters, deriveCheckExistsGroups, type Permission } from "@primebrick/sdk";
 import { isClonableEntity, hasAuditTrail } from "@primebrick/dal-pg";
 import { registerEntityName } from "../db/entity-name-registry.js";
 import type { EntityMeta } from "./entity-meta.types.js";
@@ -355,6 +355,43 @@ export function makeEntityRouter<TEntity, S extends object>(
     path: `${base}/:uuid/audit`,
     middlewares: [validateUuidParam, ...(config.schemas.auditQuery ? [validateQuery(config.schemas.auditQuery)] : []), ...extraMw("audit")],
   });
+
+  // check-exists — the derived unique-probe route: answers `{ available }`
+  // for a prospective row's unique-group values. Derivation (never
+  // declaration): registers iff the service exposes `checkExists` AND
+  // served meta carries at least one `uniques` group (dal-pg projection).
+  // Gated on the `list` permission — the probe is a filtered read over the
+  // same surface. Validation is exact-match against one group's field set
+  // (fail closed — the shared SDK contract); the only extra filter allowed
+  // is the uid `!=` self-exclusion of update surfaces.
+  // Literal route — must register BEFORE the `:uuid` params (registerRoutes
+  // orders literalDefs first).
+  if (
+    config.permissions.list &&
+    typeof (service as { checkExists?: unknown }).checkExists === "function" &&
+    deriveCheckExistsGroups(config.meta).size > 0
+  ) {
+    literalDefs.push({
+      permission: rbacHandler(config.permissions.list),
+      method: "get",
+      path: `${base}/check-exists`,
+      handler: asyncHandler(async (req, res) => {
+        let filters;
+        try {
+          filters = validateCheckExistsFilters(config.meta, (req.query as { filters?: unknown }).filters);
+        } catch (e) {
+          // The SDK ValidationError is a plain Error — translate it into
+          // the BE ApiError so the RFC 7807 mapper emits a real 400.
+          if (e instanceof Error && e.name === "ValidationError") {
+            throw new ValidationError(e.message, { internal_code: "VALIDATION_ERROR" });
+          }
+          throw e;
+        }
+        const exists = await (service as unknown as { checkExists: (f: unknown) => Promise<boolean> }).checkExists(filters);
+        res.json({ available: !exists });
+      }),
+    });
+  }
 
   // audit-actors — the `options_source:"audit.actors"` vocabulary feed:
   // DISTINCT writers of this entity's audit columns, label-resolved
