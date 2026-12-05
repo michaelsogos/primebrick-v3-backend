@@ -87,7 +87,7 @@ const crmRow = svc({
   icon: "users",
   endpoints: {
     nav: {
-      route_prefixes: ["/crm", "/system/crm"],
+      route_prefixes: ["/crm"],
       access: "access.crm",
       nav: [
         { id: "customers", label_key: "system.customers.nav", href: "/crm/customers", default: true },
@@ -229,7 +229,12 @@ describe("ModuleDiscoveryService — derived-leaf access filtering", () => {
     // reachable child; the dropped sibling surfaces in nav_hidden.
     expect(admin?.id).toBe("admin");
     expect(admin?.children?.map((c) => c.id)).toEqual(["flags"]);
-    expect(modules[0].nav_hidden?.map((l) => l.id)).toEqual(["quotas"]);
+    expect(modules[0].nav_hidden).toEqual([
+      expect.objectContaining({
+        id: "admin",
+        children: [expect.objectContaining({ id: "quotas", href: "/system/job/admin/quotas" })],
+      }),
+    ]);
   });
 
   it("a sub-namespace wildcard covers a whole subtree", async () => {
@@ -267,17 +272,17 @@ describe("ModuleDiscoveryService — derived-leaf access filtering", () => {
     expect(modules[0].nav_hidden?.map((l) => l.id)).toEqual(["runs"]);
   });
 
-  it("crm leaves key on the collapsed namespace — access.crm.* covers both prefixes", async () => {
+  it("crm leaves key on the collapsed namespace — access.crm.* covers the self-rooted module", async () => {
     setup([crmRow]);
     const { modules } = await list(["access.crm.*"]);
     const crm = modules[0];
-    expect(crm.nav?.map((l) => l.id)).toEqual(["customers", "pipeline"]);
+    expect(crm.nav?.map((l) => l.id)).toEqual(["customers"]);
     // The secondary /system/crm prefix still derives under access.crm —
     // the access namespace follows the MODULE, not the URL root.
     expect(crm.routes?.map((r) => r.route)).toEqual(["/crm/customers", "/system/crm/pipeline"]);
   });
 
-  it("an exact crm leaf keeps only that page — pipeline drops", async () => {
+  it("an exact crm leaf keeps that page inside access.crm", async () => {
     setup([crmRow]);
     const { modules } = await list(["access.crm.customers"]);
     expect(modules[0].nav?.map((l) => l.id)).toEqual(["customers"]);
@@ -570,5 +575,71 @@ describe("ModuleDiscoveryService — entity ownership (endpoints.entities)", () 
     setup([headless]);
     const { modules } = await list([]);
     expect(modules[0].entities).toEqual(["provider", "email_template"]);
+  });
+});
+
+describe("ModuleDiscoveryService — recursive virtual-group access regression", () => {
+  const recursiveJobRow = svc({
+    code: "job",
+    endpoints: {
+      nav: {
+        route_prefixes: ["/system/job"],
+        access: "access.system.job",
+        nav: [
+          {
+            id: "operations",
+            label_key: "system.job_operations.nav",
+            children: [
+              { id: "schedules", label_key: "system.jobs.nav", href: "/system/job/job-schedules", default: true },
+            ],
+          },
+          {
+            id: "settings",
+            label_key: "system.job_settings.nav",
+            children: [
+              { id: "sequences", label_key: "system.job_sequences.nav", href: "/system/job/settings/sequences" },
+            ],
+          },
+        ],
+        routes: [
+          { route: "/system/job/job-schedules", kind: "list", entity: "job_schedule" },
+          { route: "/system/job/settings/sequences", kind: "list", entity: "sequence" },
+        ],
+      },
+    },
+  });
+
+  it("access.system.job.* exposes nested job settings under the job namespace", async () => {
+    setup([recursiveJobRow]);
+    const { modules } = await list(["access.system.job.*"]);
+    const settings = modules[0].nav?.find((l) => l.id === "settings");
+    expect(settings?.children?.map((l) => l.id)).toEqual(["sequences"]);
+    expect(modules[0].routes?.map((r) => r.route)).toContain("/system/job/settings/sequences");
+  });
+
+  it("an exact job settings leaf grant sees only the nested job settings branch", async () => {
+    setup([recursiveJobRow]);
+    const { modules } = await list(["access.system.job.settings.sequences"]);
+    const settings = modules[0].nav?.find((l) => l.id === "settings");
+    expect(settings?.children?.map((l) => l.id)).toEqual(["sequences"]);
+    expect(modules[0].nav?.some((l) => l.id === "operations")).toBe(false);
+  });
+
+  it("access.system.settings.* does not leak into job-owned settings", async () => {
+    setup([recursiveJobRow]);
+    const { modules } = await list(["access.system.settings.*"]);
+    expect(modules[0].accessible).toBe(false);
+    expect(modules[0].nav).toEqual([]);
+  });
+
+  it("nav_hidden is a recursive parallel forest preserving the denied leaf's real group position", async () => {
+    setup([recursiveJobRow]);
+    const { modules } = await list(["access.system.job.job-schedules"]);
+    expect(modules[0].nav_hidden).toEqual([
+      expect.objectContaining({
+        id: "settings",
+        children: [expect.objectContaining({ id: "sequences", href: "/system/job/settings/sequences" })],
+      }),
+    ]);
   });
 });
