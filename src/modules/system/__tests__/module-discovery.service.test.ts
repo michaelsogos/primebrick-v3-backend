@@ -206,9 +206,9 @@ describe("ModuleDiscoveryService — derived-leaf access filtering", () => {
           access: "access.system.job",
           nav: [
             {
+              kind: "group",
               id: "admin",
               label_key: "system.admin.nav",
-              href: "/system/job/admin/flags",
               children: [
                 { id: "flags", label_key: "system.flags.nav", href: "/system/job/admin/flags", default: true },
                 { id: "quotas", label_key: "system.quotas.nav", href: "/system/job/admin/quotas" },
@@ -246,9 +246,9 @@ describe("ModuleDiscoveryService — derived-leaf access filtering", () => {
           access: "access.system.job",
           nav: [
             {
+              kind: "group",
               id: "admin",
               label_key: "system.admin.nav",
-              href: "/system/job/admin/flags",
               children: [
                 { id: "flags", label_key: "system.flags.nav", href: "/system/job/admin/flags", default: true },
                 { id: "quotas", label_key: "system.quotas.nav", href: "/system/job/admin/quotas" },
@@ -587,6 +587,7 @@ describe("ModuleDiscoveryService — recursive virtual-group access regression",
         access: "access.system.job",
         nav: [
           {
+            kind: "group",
             id: "operations",
             label_key: "system.job_operations.nav",
             children: [
@@ -594,6 +595,7 @@ describe("ModuleDiscoveryService — recursive virtual-group access regression",
             ],
           },
           {
+            kind: "group",
             id: "settings",
             label_key: "system.job_settings.nav",
             children: [
@@ -641,5 +643,132 @@ describe("ModuleDiscoveryService — recursive virtual-group access regression",
         children: [expect.objectContaining({ id: "sequences", href: "/system/job/settings/sequences" })],
       }),
     ]);
+  });
+});
+
+/**
+ * Wave-3 contract — recursive virtual groups (parent B4):
+ *  - groups are hrefless structure; the filter never crashes on them
+ *  - a group survives while at least one visible descendant leaf exists
+ *  - nav_hidden is a PARALLEL RECURSIVE FOREST: each denied leaf keeps
+ *    the minimum ancestor shells reconstructing its real path — never a
+ *    flat append-only list
+ *  - legacy `siblings` registry blocks emit NO `<code>-settings` modules
+ */
+const recursiveCrmRow = svc({
+  code: "crm2",
+  name: "CRM2",
+  part_of: "crm",
+  icon: "users",
+  endpoints: {
+    nav: {
+      route_prefixes: ["/crm"],
+      access: "access.crm",
+      default_operational_group: "customer_management",
+      nav: [
+        {
+          kind: "group", id: "customer_management", label_key: "crm.nav.groups.customer_management",
+          children: [
+            { id: "customers", label_key: "crm.customers.nav", href: "/crm/customers", default: true },
+            { id: "accounts", label_key: "crm.customer_accounts.nav", href: "/crm/customer_accounts" },
+          ],
+        },
+        {
+          kind: "group", id: "settings", label_key: "crm.settings.nav.label",
+          children: [
+            {
+              kind: "group", id: "enumerators", label_key: "app.nav.enumerators",
+              children: [
+                { id: "customer_types", label_key: "crm.customer_types.nav", href: "/crm/settings/customer_types" },
+              ],
+            },
+            { id: "sequences", label_key: "crm.settings.nav.sequences", href: "/crm/settings/sequences" },
+          ],
+        },
+      ],
+      routes: [
+        { route: "/crm/customers", kind: "list", entity: "customer" },
+        { route: "/crm/customer_accounts", kind: "list", entity: "customer_account" },
+        { route: "/crm/settings/customer_types", kind: "dict", entity: "customer_type" },
+        { route: "/crm/settings/sequences", kind: "list", entity: "sequence" },
+      ],
+    },
+  },
+});
+
+const legacySiblingsRow = svc({
+  code: "crmlegacy",
+  name: "CRMLegacy",
+  part_of: "crm",
+  endpoints: {
+    nav: {
+      route_prefixes: ["/crm"],
+      access: "access.crm",
+      nav: [{ id: "customers", label_key: "crm.customers.nav", href: "/crm/customers" }],
+      routes: [{ route: "/crm/customers", kind: "list", entity: "customer" }],
+      siblings: [
+        {
+          id: "settings",
+          label_key: "crm.settings.nav.label",
+          route_prefixes: ["/crm/settings"],
+          nav: [{ id: "sequences", label_key: "crm.settings.nav.sequences", href: "/crm/settings/sequences" }],
+          routes: [{ route: "/crm/settings/sequences", kind: "list", entity: "sequence" }],
+        },
+      ],
+    },
+  },
+});
+
+describe("recursive virtual groups — wave-3 census contract", () => {
+  it("serves recursive groups without crashing — structure survives access grant whole", async () => {
+    setup([recursiveCrmRow]);
+    const { modules } = await list(["access.crm.*"]);
+    const crm = modules[0];
+    const rootIds = crm.nav?.map((n) => n.id);
+    expect(rootIds).toEqual(["customer_management", "settings"]);
+    const cm = crm.nav?.[0] as { children?: { id: string }[] };
+    expect(cm.children?.map((c) => c.id)).toEqual(["customers", "accounts"]);
+    const settings = crm.nav?.[1] as { children?: { id: string; children?: { id: string }[] }[] };
+    expect(settings.children?.map((c) => c.id)).toEqual(["enumerators", "sequences"]);
+    expect(settings.children?.[0].children?.map((c) => c.id)).toEqual(["customer_types"]);
+  });
+
+  it("denied leaves reconstruct in the hidden forest with multi-level shells — shells are hrefless", async () => {
+    setup([recursiveCrmRow]);
+    // customers only — accounts/types/sequences denied.
+    const { modules } = await list(["access.crm.customers"]);
+    const crm = modules[0];
+    // visible: customer_management survives with customers only; settings dropped whole.
+    expect(crm.nav?.map((n) => n.id)).toEqual(["customer_management"]);
+    const cm = crm.nav?.[0] as { children?: { id: string }[] };
+    expect(cm.children?.map((c) => c.id)).toEqual(["customers"]);
+    // hidden forest: parallel shells, never a flat leaf list — the deep
+    // enumerators nesting reconstructs root-first (the child-01 regression
+    // block covers the single-level case; this is the deep-shell contract).
+    const hidden = crm.nav_hidden ?? [];
+    const hiddenCm = hidden.find((n) => n.id === "customer_management") as { children?: { id: string; href?: string }[] } | undefined;
+    expect(hiddenCm).toBeDefined();
+    expect((hiddenCm as unknown as { href?: string }).href).toBeUndefined();
+    expect(hiddenCm?.children?.map((c) => c.id)).toEqual(["accounts"]);
+    const hiddenSettings = hidden.find((n) => n.id === "settings") as { children?: { id: string; children?: { id: string }[] }[] } | undefined;
+    expect(hiddenSettings).toBeDefined();
+    const enumShell = hiddenSettings?.children?.find((c) => c.id === "enumerators");
+    expect(enumShell?.children?.map((c) => c.id)).toEqual(["customer_types"]);
+    expect(hiddenSettings?.children?.some((c) => c.id === "sequences")).toBe(true);
+  });
+
+  it("a fully-denied group drops from the visible forest entirely", async () => {
+    setup([recursiveCrmRow]);
+    const { modules } = await list(["access.crm.customers", "access.crm.customer_accounts"]);
+    const crm = modules[0];
+    expect(crm.nav?.map((n) => n.id)).toEqual(["customer_management"]);
+    expect(crm.nav?.some((n) => n.id === "settings")).toBe(false);
+  });
+
+  it("legacy siblings registry blocks emit no <code>-settings sibling modules", async () => {
+    setup([legacySiblingsRow]);
+    const { modules } = await list(["access.crm.*"]);
+    expect(modules.some((m) => m.id === "crmlegacy-settings")).toBe(false);
+    expect(modules.filter((m) => m.id.includes("-")).length).toBe(0);
   });
 });
