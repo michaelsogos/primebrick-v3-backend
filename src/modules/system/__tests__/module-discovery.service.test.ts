@@ -91,11 +91,9 @@ const crmRow = svc({
       access: "access.crm",
       nav: [
         { id: "customers", label_key: "system.customers.nav", href: "/crm/customers", default: true },
-        { id: "pipeline", label_key: "system.pipeline.nav", href: "/system/crm/pipeline" },
       ],
       routes: [
         { route: "/crm/customers", kind: "list", entity: "customer" },
-        { route: "/system/crm/pipeline", kind: "page" },
       ],
     },
   },
@@ -135,7 +133,7 @@ describe("ModuleDiscoveryService — derived-leaf access filtering", () => {
     ]);
     expect(job.sheets?.map((s) => s.key)).toEqual(["job.runDetail"]);
     // The default flag rides the nav item through the filter.
-    expect(job.nav?.[0].default).toBe(true);
+    expect((job.nav?.[0] as { default?: boolean }).default).toBe(true);
   });
 
   it("an app wildcard covers every module under it — system AND nothing else", async () => {
@@ -224,7 +222,7 @@ describe("ModuleDiscoveryService — derived-leaf access filtering", () => {
     });
     setup([grouped]);
     const { modules } = await list(["access.system.job.admin.flags"]);
-    const admin = modules[0].nav?.[0];
+    const admin = modules[0].nav?.[0] as { id?: string; children?: { id: string }[] } | undefined;
     // The parent href IS a leaf (flags) — covered → kept with only the
     // reachable child; the dropped sibling surfaces in nav_hidden.
     expect(admin?.id).toBe("admin");
@@ -266,7 +264,7 @@ describe("ModuleDiscoveryService — derived-leaf access filtering", () => {
     });
     setup([grouped]);
     const { modules } = await list(["access.system.job.admin.*"]);
-    const admin = modules[0].nav?.[0];
+    const admin = modules[0].nav?.[0] as { id?: string; children?: { id: string }[] } | undefined;
     expect(admin?.children?.map((c) => c.id)).toEqual(["flags", "quotas"]);
     expect(modules[0].nav?.map((l) => l.id)).toEqual(["admin"]);
     expect(modules[0].nav_hidden?.map((l) => l.id)).toEqual(["runs"]);
@@ -277,9 +275,10 @@ describe("ModuleDiscoveryService — derived-leaf access filtering", () => {
     const { modules } = await list(["access.crm.*"]);
     const crm = modules[0];
     expect(crm.nav?.map((l) => l.id)).toEqual(["customers"]);
-    // The secondary /system/crm prefix still derives under access.crm —
-    // the access namespace follows the MODULE, not the URL root.
-    expect(crm.routes?.map((r) => r.route)).toEqual(["/crm/customers", "/system/crm/pipeline"]);
+    // Exactly one prefix per module is the ratified contract — the access
+    // namespace derives from the module and every leaf lives strictly
+    // under it (the multi-prefix premise this test once encoded is dead).
+    expect(crm.routes?.map((r) => r.route)).toEqual(["/crm/customers"]);
   });
 
   it("an exact crm leaf keeps that page inside access.crm", async () => {
@@ -435,7 +434,7 @@ describe("ModuleDiscoveryService — labels seed", () => {
 describe("ModuleDiscoveryService — icon materialization", () => {
   /**
    * `icon` is OPTIONAL in the declaration — emission fills nulls from
-   * the kind map: dict→table-dictionary, list→table-2, create/detail→text-cursor-input,
+   * the kind map: dict→table-dictionary, list→table-2, create→file-plus, detail→text-cursor-input,
    * everything else→file-box. An authored icon always wins; nav leaves
    * inherit the icon of the route they point at. These assertions fail
    * against an emit that leaves `icon` undefined.
@@ -452,16 +451,15 @@ describe("ModuleDiscoveryService — icon materialization", () => {
           { id: "custom", label_key: "system.custom.nav", href: "/crm/extras", icon: "star" },
           { id: "orphan", label_key: "system.orphan.nav", href: "/crm/archives" },
           {
+            kind: "group",
             id: "group",
             label_key: "system.group.nav",
-            href: "/crm/group",
             children: [{ id: "child", label_key: "system.child.nav", href: "/crm/settings/customer_types" }],
           },
         ],
         routes: [
           { route: "/crm/settings/customer_types", kind: "dict", entity: "customer_type" },
           { route: "/crm/extras", kind: "list", entity: "extra", icon: "star" },
-          { route: "/crm/group", kind: "page" },
         ],
       },
     },
@@ -474,7 +472,7 @@ describe("ModuleDiscoveryService — icon materialization", () => {
     expect(m.routes?.find((r) => r.kind === "dict")?.icon).toBe("table-dictionary");
     expect(m.nav?.find((l) => l.id === "types")?.icon).toBe("table-dictionary");
     // Child leaves resolve through the same census map.
-    expect(m.nav?.find((l) => l.id === "group")?.children?.[0]?.icon).toBe("table-dictionary");
+    expect((m.nav?.find((l) => l.id === "group") as { children?: { icon?: string }[] } | undefined)?.children?.[0]?.icon).toBe("table-dictionary");
     // The group parent keeps its declared (absent) icon — it is not a page.
     expect(m.nav?.find((l) => l.id === "group")?.icon).toBeUndefined();
     // A leaf with no matching route decl falls back to file-box.
@@ -489,7 +487,7 @@ describe("ModuleDiscoveryService — icon materialization", () => {
     expect(m.nav?.find((l) => l.id === "custom")?.icon).toBe("star");
   });
 
-  it("covers the kind vocabulary — list→table-2, create/detail→text-cursor-input, page→file-box", async () => {
+  it("covers the kind vocabulary — list→table-2, create→file-plus, detail→text-cursor-input, page→file-box", async () => {
     const allSvc = svc({
       code: "all",
       part_of: "all",
@@ -511,7 +509,7 @@ describe("ModuleDiscoveryService — icon materialization", () => {
     const { modules } = await list(["access.all.*"]);
     const icon = Object.fromEntries((modules[0].routes ?? []).map((r) => [r.route, r.icon]));
     expect(icon["/all/items"]).toBe("table-2");
-    expect(icon["/all/items/create"]).toBe("text-cursor-input");
+    expect(icon["/all/items/create"]).toBe("file-plus");
     expect(icon["/all/items/[uuid]"]).toBe("text-cursor-input");
     expect(icon["/all/panel"]).toBe("file-box");
     // The nav leaf inherits its route's resolved kind icon.
@@ -524,7 +522,7 @@ describe("ModuleDiscoveryService — icon materialization", () => {
     // but still resolves its declared route's kind icon.
     const { modules } = await list(["access.crm.extras"]);
     const m = modules[0];
-    expect(m.nav_hidden?.find((l) => l.href === "/crm/settings/customer_types")?.icon).toBe("table-dictionary");
+    expect((m.nav_hidden?.find((l) => (l as { href?: string }).href === "/crm/settings/customer_types") as { icon?: string } | undefined)?.icon).toBe("table-dictionary");
   });
 });
 
@@ -614,7 +612,7 @@ describe("ModuleDiscoveryService — recursive virtual-group access regression",
   it("access.system.job.* exposes nested job settings under the job namespace", async () => {
     setup([recursiveJobRow]);
     const { modules } = await list(["access.system.job.*"]);
-    const settings = modules[0].nav?.find((l) => l.id === "settings");
+    const settings = modules[0].nav?.find((l) => l.id === "settings") as { children?: { id: string }[] } | undefined;
     expect(settings?.children?.map((l) => l.id)).toEqual(["sequences"]);
     expect(modules[0].routes?.map((r) => r.route)).toContain("/system/job/settings/sequences");
   });
@@ -622,7 +620,7 @@ describe("ModuleDiscoveryService — recursive virtual-group access regression",
   it("an exact job settings leaf grant sees only the nested job settings branch", async () => {
     setup([recursiveJobRow]);
     const { modules } = await list(["access.system.job.settings.sequences"]);
-    const settings = modules[0].nav?.find((l) => l.id === "settings");
+    const settings = modules[0].nav?.find((l) => l.id === "settings") as { children?: { id: string }[] } | undefined;
     expect(settings?.children?.map((l) => l.id)).toEqual(["sequences"]);
     expect(modules[0].nav?.some((l) => l.id === "operations")).toBe(false);
   });
@@ -656,8 +654,8 @@ describe("ModuleDiscoveryService — recursive virtual-group access regression",
  *  - legacy `siblings` registry blocks emit NO `<code>-settings` modules
  */
 const recursiveCrmRow = svc({
-  code: "crm2",
-  name: "CRM2",
+  code: "crm",
+  name: "CRM",
   part_of: "crm",
   icon: "users",
   endpoints: {

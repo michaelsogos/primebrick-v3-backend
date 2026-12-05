@@ -41,7 +41,7 @@ describe("validateNavDeclaration — module route namespace", () => {
         route_prefixes: ["/jobs"],
         nav: [validLink("/jobs")],
       }, "system"),
-    ).toMatch(/extra prefix '\/jobs' must be '\/<root>\/job'/);
+    ).toMatch(/must be exactly \['\/system\/job'\]/);
   });
 
   it("rejects nav hrefs outside the module prefix", () => {
@@ -72,7 +72,7 @@ describe("validateNavDeclaration — module route namespace", () => {
         route_prefixes: ["/crm/crm"],
         nav: [validLink("/crm/crm/customers", "crm.customers.nav")],
       }, "crm"),
-    ).toMatch(/must declare its primary prefix '\/crm'/);
+    ).toMatch(/must be exactly \['\/crm'\]/);
   });
 
   it("rejects a foreign-root prefix even when the code matches", () => {
@@ -81,7 +81,7 @@ describe("validateNavDeclaration — module route namespace", () => {
         route_prefixes: ["/crm/job"],
         nav: [validLink("/crm/job")],
       }, "system"),
-    ).toMatch(/must declare its primary prefix '\/system\/job'/);
+    ).toMatch(/must be exactly \['\/system\/job'\]/);
   });
 
   it("rejects malformed declarations", () => {

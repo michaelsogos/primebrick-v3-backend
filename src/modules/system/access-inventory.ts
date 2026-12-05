@@ -11,20 +11,10 @@
  * a dead permission string.
  */
 
-import { accessLeafKey, accessSheetKey } from "@primebrick/sdk";
+import { accessLeafKey, accessSheetKey, flattenNavLeaves } from "@primebrick/sdk";
 
 import { owningRoutePrefix, resolveModuleNavMeta } from "../module-nav-meta.js";
-import type { ModuleNavLink } from "../module-nav-types.js";
 import { ServiceRegistryService } from "./service-registry.service.js";
-
-/** Every leaf href in the nav tree — nav leaves are grantable too. */
-function collectHrefs(links: ModuleNavLink[] | undefined, out: string[] = []): string[] {
-  for (const l of links ?? []) {
-    if (typeof l.href === "string") out.push(l.href);
-    collectHrefs(l.children, out);
-  }
-  return out;
-}
 
 /**
  * The full leaf inventory across all enabled modules — routes, nav leaf
@@ -44,7 +34,7 @@ export async function collectAccessLeafKeys(): Promise<Set<string>> {
     const prefixes = meta.route_prefixes ?? [];
     const paths = [
       ...(meta.routes ?? []).map((r) => r.route),
-      ...collectHrefs(meta.nav),
+      ...flattenNavLeaves(meta.nav ?? []).map((l) => l.href),
     ];
     for (const path of paths) {
       const px = owningRoutePrefix(path, prefixes);
