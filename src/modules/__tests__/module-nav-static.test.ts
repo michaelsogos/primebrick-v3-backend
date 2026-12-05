@@ -16,9 +16,12 @@ describe("MODULE_NAV — static declarations pass the enrollment validator", () 
       const decl = buildModuleNavMeta(code);
       expect(decl).not.toBeNull();
       // Static modules are owned by the BE; their part_of is the platform
-      // root unless the module IS its own root.
+      // root unless the module IS its own root. The platform_owner
+      // capability is the BE declaring its own context — the same validator,
+      // the same contract as service declarations, the capability services
+      // can never hold (enrollment never passes it).
       const partOf = code === "settings" ? "system" : code;
-      expect(validateNavDeclaration(code, decl, partOf)).toBeNull();
+      expect(validateNavDeclaration(code, decl, partOf, { platform_owner: true })).toBeNull();
     });
   }
 });
