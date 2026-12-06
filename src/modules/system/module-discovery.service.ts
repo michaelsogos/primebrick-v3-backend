@@ -236,6 +236,15 @@ export class ModuleDiscoveryService {
 
     const modules: DiscoveredModule[] = [];
     const labelKeys = new Set<string>();
+    // Entity display-name construction (user-ratified 2027-01-02): the
+    // `<ns>.<table>.nav` seed is an OVERRIDE slot, never the default
+    // carrier — when it does not resolve, the label is composed by
+    // construction per language: a dict leaf is the bare entity plural,
+    // a list leaf is `{list_prefix} {plural}`. A seed whose value equals
+    // the composition is illegal redundancy; a genuinely drifting seed
+    // is valid authored and always wins.
+    const entityLabelComps: { label_key: string; plural_key: string; kind: string }[] = [];
+    labelKeys.add("app.nav.list_prefix");
     for (const s of services) {
       const meta = resolveModuleNavMeta(s.code, s.endpoints, s.part_of);
       if (s.label_key) labelKeys.add(s.label_key);
@@ -276,6 +285,19 @@ export class ModuleDiscoveryService {
         ? materializeNavIcons(navFiltered, iconByHref)
         : undefined;
       const navHidden = materializeNavIcons(hidden, iconByHref);
+      // Composition inputs come from the DECLARED census, never the
+      // access-filtered one — a label is metadata, not surface.
+      const tns = s.code === "api" ? "system" : s.code.toLowerCase();
+      for (const r of meta?.routes ?? []) {
+        if ((r.kind === "list" || r.kind === "dict") && r.entity && r.label_key) {
+          entityLabelComps.push({
+            label_key: r.label_key,
+            plural_key: `${tns}.entities.${r.entity}.plural`,
+            kind: r.kind,
+          });
+          labelKeys.add(`${tns}.entities.${r.entity}.plural`);
+        }
+      }
       const sheets = meta?.sheets?.filter((sh) =>
         isAccessGranted(perms, accessSheetKey(ns ?? "", s.code, sh.key)),
       );
@@ -324,7 +346,20 @@ export class ModuleDiscoveryService {
       // rows still carrying the key are pre-wave artifacts; re-registration
       // refreshes endpoints.nav with the recursive shape.
     }
-    return { modules, labels: await this.resolveLabels(labelKeys, lang) };
+    const labels = await this.resolveLabels(labelKeys, lang);
+    for (const comp of entityLabelComps) {
+      if (labels[comp.label_key] !== undefined) continue;
+      const plural = labels[comp.plural_key];
+      if (plural === undefined) continue;
+      if (comp.kind === "dict") {
+        labels[comp.label_key] = plural;
+        continue;
+      }
+      const prefix = labels["app.nav.list_prefix"];
+      if (prefix === undefined) continue;
+      labels[comp.label_key] = `${prefix} ${plural}`;
+    }
+    return { modules, labels };
   }
 
   /**
