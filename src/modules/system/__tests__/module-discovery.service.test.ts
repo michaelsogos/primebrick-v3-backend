@@ -473,8 +473,8 @@ describe("ModuleDiscoveryService — icon materialization", () => {
     expect(m.nav?.find((l) => l.id === "types")?.icon).toBe("table-dictionary");
     // Child leaves resolve through the same census map.
     expect((m.nav?.find((l) => l.id === "group") as { children?: { icon?: string }[] } | undefined)?.children?.[0]?.icon).toBe("table-dictionary");
-    // The group parent keeps its declared (absent) icon — it is not a page.
-    expect(m.nav?.find((l) => l.id === "group")?.icon).toBeUndefined();
+    // Root-level structural groups materialize the box convention at emission.
+    expect(m.nav?.find((l) => l.id === "group")?.icon).toBe("box");
     // A leaf with no matching route decl falls back to file-box.
     expect(m.nav?.find((l) => l.id === "orphan")?.icon).toBe("file-box");
   });
@@ -665,22 +665,22 @@ const recursiveCrmRow = svc({
       default_operational_group: "customer_management",
       nav: [
         {
-          kind: "group", id: "customer_management", label_key: "crm.nav.groups.customer_management",
+          kind: "group", id: "customer_management", label_key: "app.test.fixture.customer_management",
           children: [
-            { id: "customers", label_key: "crm.customers.nav", href: "/crm/customers", default: true },
-            { id: "accounts", label_key: "crm.customer_accounts.nav", href: "/crm/customer_accounts" },
+            { id: "customers", label_key: "app.test.fixture.customers", href: "/crm/customers", default: true },
+            { id: "accounts", label_key: "app.test.fixture.customer_accounts", href: "/crm/customer_accounts" },
           ],
         },
         {
-          kind: "group", id: "settings", label_key: "crm.settings.nav.label",
+          kind: "group", id: "settings", label_key: "app.test.fixture.settings",
           children: [
             {
               kind: "group", id: "enumerators", label_key: "app.nav.enumerators",
               children: [
-                { id: "customer_types", label_key: "crm.customer_types.nav", href: "/crm/settings/customer_types" },
+                { id: "customer_types", label_key: "app.test.fixture.customer_types", href: "/crm/settings/customer_types" },
               ],
             },
-            { id: "sequences", label_key: "crm.settings.nav.sequences", href: "/crm/settings/sequences" },
+            { id: "sequences", label_key: "app.test.fixture.sequences", href: "/crm/settings/sequences" },
           ],
         },
       ],
@@ -702,14 +702,14 @@ const legacySiblingsRow = svc({
     nav: {
       route_prefixes: ["/crm"],
       access: "access.crm",
-      nav: [{ id: "customers", label_key: "crm.customers.nav", href: "/crm/customers" }],
+      nav: [{ id: "customers", label_key: "app.test.fixture.customers", href: "/crm/customers" }],
       routes: [{ route: "/crm/customers", kind: "list", entity: "customer" }],
       siblings: [
         {
           id: "settings",
-          label_key: "crm.settings.nav.label",
+          label_key: "app.test.fixture.settings",
           route_prefixes: ["/crm/settings"],
-          nav: [{ id: "sequences", label_key: "crm.settings.nav.sequences", href: "/crm/settings/sequences" }],
+          nav: [{ id: "sequences", label_key: "app.test.fixture.sequences", href: "/crm/settings/sequences" }],
           routes: [{ route: "/crm/settings/sequences", kind: "list", entity: "sequence" }],
         },
       ],

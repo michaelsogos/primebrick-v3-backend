@@ -170,12 +170,17 @@ function materializeRouteIcons(
 function materializeNavIcons(
   nodes: ModuleNavNode[],
   iconByHref: ReadonlyMap<string, string>,
+  depth = 0,
 ): ModuleNavNode[] {
   return nodes.map((n) => {
     if (isNavGroup(n)) {
-      // Groups are hrefless structure — they keep their declared icon
-      // (structural groups carry the convention icon from derivation).
-      return { ...n, children: materializeNavIcons(n.children, iconByHref) };
+      // Groups are hrefless structure — authored icons always win. At the
+      // module-tree root (the launcher's second visual level) an unadorned
+      // group materializes the structural `box` convention at emission;
+      // deeper groups stay absent unless the module authors one.
+      const children = materializeNavIcons(n.children, iconByHref, depth + 1);
+      if (depth === 0 && !n.icon) return { ...n, icon: "box", children };
+      return { ...n, children };
     }
     return {
       ...n,
