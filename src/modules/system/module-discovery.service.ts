@@ -348,16 +348,29 @@ export class ModuleDiscoveryService {
     }
     const labels = await this.resolveLabels(labelKeys, lang);
     for (const comp of entityLabelComps) {
-      if (labels[comp.label_key] !== undefined) continue;
       const plural = labels[comp.plural_key];
-      if (plural === undefined) continue;
-      if (comp.kind === "dict") {
-        labels[comp.label_key] = plural;
+      const prefix = labels["app.nav.list_prefix"];
+      const composed =
+        plural === undefined
+          ? undefined
+          : comp.kind === "dict"
+            ? plural
+            : prefix === undefined
+              ? undefined
+              : `${prefix} ${plural}`;
+      // Enforcement (user-ratified 2027-01-02): a seed equal to the composed
+      // default is ILLEGAL redundancy — it must be deleted, never carried.
+      // The mismatch surfaces here because this pass is the one place where
+      // both halves are already in hand; deletion migrations stay the fix.
+      if (composed !== undefined && labels[comp.label_key] === composed) {
+        console.error(
+          `[nav-labels] ILLEGAL redundant seed ${comp.label_key}: value equals the composed default — delete the seed, the construction owns it`,
+        );
         continue;
       }
-      const prefix = labels["app.nav.list_prefix"];
-      if (prefix === undefined) continue;
-      labels[comp.label_key] = `${prefix} ${plural}`;
+      if (labels[comp.label_key] !== undefined) continue;
+      if (composed === undefined) continue;
+      labels[comp.label_key] = composed;
     }
     return { modules, labels };
   }
