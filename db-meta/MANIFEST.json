@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "key_id": "devin-bulk-editor",
-  "issued_at": "2026-12-06T15:49:51.241Z",
+  "key_id": "devin-agent",
+  "issued_at": "2026-12-06T19:40:15.029Z",
   "patches": {
     "00000000000000_init_database": "e7021d5473d69bc024ff2d2ef205215fce2f4f1eca48042ab2acb5bc295b2819",
     "00000000000001_seed_translations_en_gb": "7573061d7dee10bb8a2eb89df0e7fdf0e415368ebad9159d60f06801af1be4c6",
@@ -109,7 +109,8 @@
     "20270102120000_i18n_op_confirm_reason_label": "5c22c3906f31e4df54a9ab1eb63410ce201696108e18e2a6ed159e8f4242e852",
     "20270102130000_i18n_nav_structural_groups": "38d30b6f59932c465711ac07175ef117345b705fdc41737cdca0ba19b6b498c1",
     "20270102140000_i18n_global_settings_it_copy": "4928c1aab6d6478ba80b4200146500c529e646c257b284453dcb3c609a716318",
-    "20270102170000_i18n_entity_nav_label_construction": "d88d849c0cb7e93b089a77f5ee45b7eae03412dd633a7a49a30cae419657b9bf"
+    "20270102170000_i18n_entity_nav_label_construction": "d88d849c0cb7e93b089a77f5ee45b7eae03412dd633a7a49a30cae419657b9bf",
+    "20270102180000_i18n_list_prefix_elenco": "3e2f0e39aeb30163c242d5e0d532621eeb3d4caca22c1b237fec79669796f48c"
   },
-  "signature": "X0ZYE1TnzYHzc0pNpM3QCr7YsnqPu6PowFmToDhLiwvBQO+JO9nq2ZJLF//rnvvid+97efJuxoGMiZs7ls7/BA=="
+  "signature": "/BUHGmHjjAbMCM8hKlvJrR9Lv829egHHSZtoiDFJepn2Gd+8KAC9W58g5geGdL//Rgr1ZGZYlUxegq3W3j73Bw=="
 }
