@@ -244,7 +244,6 @@ export class ModuleDiscoveryService {
     // the composition is illegal redundancy; a genuinely drifting seed
     // is valid authored and always wins.
     const entityLabelComps: { label_key: string; plural_key: string; kind: string }[] = [];
-    labelKeys.add("app.nav.list_prefix");
     for (const s of services) {
       const meta = resolveModuleNavMeta(s.code, s.endpoints, s.part_of);
       if (s.label_key) labelKeys.add(s.label_key);
@@ -296,6 +295,7 @@ export class ModuleDiscoveryService {
             kind: r.kind,
           });
           labelKeys.add(`${tns}.entities.${r.entity}.plural`);
+          if (r.kind === "list") labelKeys.add("app.nav.list_prefix");
         }
       }
       const sheets = meta?.sheets?.filter((sh) =>

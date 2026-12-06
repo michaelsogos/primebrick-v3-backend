@@ -11,11 +11,12 @@
  *   one true, one false → 'going_live'
  */
 
-import { logger } from "@primebrick/sdk";
+import { logger, SUPPORTED_LANGUAGES, keyNamespaceOf } from "@primebrick/sdk";
 import { DAL_NOW } from "@primebrick/dal-pg";
 import { OWNED_SCHEMAS } from "../../db/owned-schemas.js";
 import { NatsClient, SERVICE_SUBJECTS, makeNatsRequestRoute, serviceLaneVerify, type ServiceRegisterPayload, type ServiceHeartbeatPayload, type ServiceUnregisterPayload, type ServiceStalePayload } from "@primebrick/sdk";
 import { ServiceRegistryService } from "../../modules/system/service-registry.service.js";
+import { TranslationsService } from "../../modules/system/translations.service.js";
 import { validateNavDeclaration } from "../../modules/module-nav-meta.js";
 import { validateEventsDeclaration, validateCallablesDeclaration, validateEntitiesDeclaration } from "@primebrick/sdk";
 import { entityRegistry } from "../../modules/mcp/tools/entity-registry.js";
@@ -91,6 +92,18 @@ export class ServiceLifecycleSubscriber {
                 });
                 return { registered: false, error: navError };
               }
+            }
+            // Redundant `.nav` seeds are rejected at enrollment before the
+            // service reaches service_registry. Migrations/manual SQL write
+            // translations before registration; this is the first mandatory
+            // checkpoint that can prove the authored seed is not merely the
+            // composed entity/kind default.
+            const navSeedError = await this.checkRedundantNavSeeds(payload);
+            if (navSeedError) {
+              logger.warn(`service.register rejected for the brick '${payload.code}' — ${navSeedError}`, {
+                tags: ["nats", `brick:${payload.code}`],
+              });
+              return { registered: false, error: navSeedError };
             }
             // Same enrollment gate for endpoints.events — a malformed
             // emits declaration must never reach service_registry.
@@ -238,6 +251,90 @@ export class ServiceLifecycleSubscriber {
         `service code "${code}" does not match pkg_name "${pkg}" (expected "${derived}") — ` +
         `an explicit service_code must be declared in package.json, not runtime config`
       );
+    }
+    return null;
+  }
+
+  /**
+   * Redundant `.nav` seed gate for `service.register`.
+   *
+   * The census routes carry the exact `entity` + `kind` + `label_key`
+   * triple. A dict label is composed as the entity plural; a list label as
+   * `{app.nav.list_prefix} {entity plural}`. If the authored `.nav` value
+   * equals that composition in ANY supported language, the row is illegal
+   * redundancy and enrollment must fail before persistence. A different
+   * value is legitimate editorial override; missing plural/prefix rows are
+   * not equality evidence and stay outside this gate.
+   */
+  private async checkRedundantNavSeeds(payload: ServiceRegisterPayload): Promise<string | null> {
+    const raw = payload.endpoints?.["nav"];
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    if ((payload.schemas ?? []).length === 0) return null;
+    const routes = (raw as Record<string, unknown>)["routes"];
+    if (!Array.isArray(routes)) return null;
+
+    const ns = payload.code.toLowerCase();
+    const comps: { label_key: string; plural_key: string; kind: "list" | "dict"; entity: string }[] = [];
+    for (const rawRoute of routes) {
+      if (!rawRoute || typeof rawRoute !== "object" || Array.isArray(rawRoute)) continue;
+      const route = rawRoute as Record<string, unknown>;
+      const kind = route["kind"];
+      const entity = route["entity"];
+      const labelKey = route["label_key"];
+      if ((kind !== "list" && kind !== "dict") || typeof entity !== "string" || !entity || typeof labelKey !== "string" || !labelKey) continue;
+      comps.push({
+        label_key: labelKey,
+        plural_key: `${ns}.entities.${entity}.plural`,
+        kind,
+        entity,
+      });
+    }
+    if (comps.length === 0) return null;
+
+    const keysByScope = new Map<string, Set<string>>();
+    const need = (scope: string | null, key: string) => {
+      if (!scope) return;
+      const keys = keysByScope.get(scope) ?? new Set<string>();
+      keys.add(key);
+      keysByScope.set(scope, keys);
+    };
+    need("app", "app.nav.list_prefix");
+    for (const comp of comps) {
+      need(keyNamespaceOf(comp.label_key), comp.label_key);
+      need(keyNamespaceOf(comp.plural_key), comp.plural_key);
+    }
+
+    const translations = new TranslationsService();
+    const values = new Map<string, string>();
+    const valueKey = (scope: string, language: string, key: string) => `${scope}\u0000${language}\u0000${key}`;
+    for (const [scope, keys] of keysByScope) {
+      try {
+        const rows = await translations.findTranslationValuesForEnrollment(scope, [...keys], SUPPORTED_LANGUAGES);
+        for (const row of rows) values.set(valueKey(scope, row.language, row.key), row.value);
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        return `NAV_SEED_GATE_UNAVAILABLE: cannot inspect translation scope '${scope}' — enrollment cannot prove .nav seeds legal (${message})`;
+      }
+    }
+
+    for (const language of SUPPORTED_LANGUAGES) {
+      const valueOf = (scope: string | null, key: string): string | undefined =>
+        scope === null ? undefined : values.get(valueKey(scope, language, key));
+      for (const comp of comps) {
+        const authored = valueOf(keyNamespaceOf(comp.label_key), comp.label_key);
+        if (authored === undefined) continue;
+        const plural = valueOf(keyNamespaceOf(comp.plural_key), comp.plural_key);
+        if (plural === undefined) continue;
+        const prefix = valueOf("app", "app.nav.list_prefix");
+        const composed = comp.kind === "dict"
+          ? plural
+          : prefix === undefined
+            ? undefined
+            : `${prefix} ${plural}`;
+        if (composed !== undefined && authored === composed) {
+          return `REDUNDANT_NAV_SEED: '${comp.label_key}' (${language}) duplicates the composed ${comp.kind} label for entity '${comp.entity}' — delete the .nav seed; construction owns the default`;
+        }
+      }
     }
     return null;
   }
