@@ -95,28 +95,7 @@ export function authWebauthnRouter() {
   const router = makeProtectedRouter();
   const service = makeWebauthnService();
 
-  const signinBegin: RequestHandler = asyncHandler(async (req, res) => {
-    const body = req.body as z.infer<typeof WebauthnSigninBeginSchema>;
-    const origin = getBrowserOrigin(req);
-    const result = await service.signinBegin(body.username, origin);
-    res.json(result);
-  });
 
-  const signinFinish: RequestHandler = asyncHandler(async (req, res) => {
-    const body = req.body as z.infer<typeof WebauthnSigninFinishSchema>;
-    const origin = getBrowserOrigin(req);
-    const result = await service.signinFinish(
-      body.nonce,
-      body.credential,
-      origin,
-      res as Response,
-      {
-        ip_address: (req.headers["x-forwarded-for"] as string) || req.ip,
-        user_agent: req.headers["user-agent"],
-      },
-    );
-    res.json(result);
-  });
 
   const signupBegin: RequestHandler = asyncHandler(async (req, res) => {
     const accessToken = requireAccessToken(req);
@@ -180,20 +159,6 @@ export function authWebauthnRouter() {
   });
 
   registerRoutes(router, [
-    {
-      method: "post",
-      path: "/api/v1/auth/webauthn/signin/begin",
-      permission: rbacHandler([Permission.PUBLIC]),
-      middlewares: [validateBody(WebauthnSigninBeginSchema)],
-      handler: signinBegin,
-    },
-    {
-      method: "post",
-      path: "/api/v1/auth/webauthn/signin/finish",
-      permission: rbacHandler([Permission.PUBLIC]),
-      middlewares: [validateBody(WebauthnSigninFinishSchema)],
-      handler: signinFinish,
-    },
     {
       method: "post",
       path: "/api/v1/auth/webauthn/signup/begin",

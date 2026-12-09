@@ -39,6 +39,7 @@ import { serviceEventsBus } from "./modules/proxy/service-events-bus.js";
 import { initBackendTelemetry, getTelemetryShared } from "./observability/telemetry.js";
 import { mountFactoryRoutes } from "./http/sdk-route-adapter.js";
 import { authPublicRoutes } from "./controllers/http/auth/auth-public.routes.js";
+import { authCredentialedRoutes } from "./controllers/http/auth/auth-credentialed.routes.js";
 import { oauthPublicRoutes } from "./controllers/http/mcp/oauth-public.routes.js";
 import { refreshSecurityRateLimitConfig, getSecurityRateLimitShared } from "./modules/auth/security-rate-limit-config.js";
 import { readBackendVersion } from "./modules/system/health.service.js";
@@ -68,8 +69,8 @@ app.use(cors({ origin: true }));
 // mounted AFTER cors, BEFORE extJsonBodyParser — the factory chain reads the raw
 // body itself; non-matching requests pass through untouched to the legacy surface.
 {
-  const s2Routes = [...authPublicRoutes, ...oauthPublicRoutes];
-  const handler = composeRouteHandlers(makeRpcRouter(authPublicRoutes), makeRpcRouter(oauthPublicRoutes));
+  const s2Routes = [...authPublicRoutes, ...oauthPublicRoutes, ...authCredentialedRoutes];
+  const handler = composeRouteHandlers(makeRpcRouter(authPublicRoutes), makeRpcRouter(oauthPublicRoutes), makeRpcRouter(authCredentialedRoutes));
   mountFactoryRoutes(app, handler, s2Routes);
 }
 // Use ext-json body parser instead of native express.json() to preserve

@@ -22,8 +22,7 @@ import {
   isSupportedLanguage,
   type RpcRoute,
   type CacheEntry,
-  type I18nDict,
-} from "@primebrick/sdk";
+  type I18nDict, extJsonStringify } from "@primebrick/sdk";
 import { getAuthConfig } from "../../../modules/auth/config.js";
 import { SystemService } from "../../../modules/system/system.service.js";
 import { TranslationsService } from "../../../modules/system/translations.service.js";
@@ -89,7 +88,7 @@ export const authPublicRoutes: RpcRoute[] = [
         return;
       }
       res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
-      res.end(JSON.stringify(entry.data));
+      res.end(extJsonStringify(entry.data));
     },
   },
   {

@@ -8,9 +8,11 @@
         "http/entity-write.ts",
         "index.ts",
         "modules/auth/sdk-auth-ports.ts",
+        "modules/auth/security-rate-limit-config.ts",
         "modules/collaboration/collaboration.service.ts",
         "modules/mcp/oauth/oauth-client.service.ts",
         "modules/system/client-shield-registry.service.ts",
+        "modules/system/health.service.ts",
         "modules/system/service-registry.service.ts",
         "modules/system/translations.service.ts",
         "observability/telemetry.ts"
@@ -34,6 +36,8 @@
     },
     "ext-json": {
       "allowPaths": [
+        "controllers/http/__tests__/credentialed-migration.spec.ts",
+        "controllers/http/__tests__/public-migration.spec.ts",
         "modules/auth/casdoor-api-client.ts",
         "modules/auth/mfa-challenge-token.ts",
         "modules/auth/services/auth-session.service.ts",
@@ -57,6 +61,7 @@
         "controllers/nats-sub/internal-request-routes.ts",
         "controllers/nats-sub/service-lifecycle-subscriber.ts",
         "controllers/nats-sub/stale-detection-job.ts",
+        "modules/auth/security-rate-limit-config.ts",
         "modules/auth/services/config-entries.service.ts",
         "modules/proxy/proxy-service.ts",
         "modules/system/access-inventory.ts",
@@ -65,7 +70,8 @@
         "modules/system/system.service.ts",
         "modules/system/translations.service.ts",
         "observability/telemetry.ts",
-        "openapi/aggregated-router.ts"
+        "openapi/aggregated-router.ts",
+        "openapi/aggregated-spec.ts"
       ]
     }
   },

@@ -93,49 +93,8 @@ export function authSessionRouter() {
   const router = makeProtectedRouter();
   const service = makeAuthSessionService();
 
-  const login: RequestHandler = asyncHandler(async (req, res) => {
-    const request_ctx = {
-      ip_address: (req.headers["x-forwarded-for"] as string) || req.ip,
-      user_agent: req.headers["user-agent"],
-    };
-    const outcome = await service.login(req.body as z.infer<typeof LoginBodySchema>, request_ctx);
-    if ("mfa_required" in outcome) {
-      // MFA challenge required — do NOT set cookies. The FE must present the
-      // MFA challenge UI and call POST /api/v1/auth/mfa/verify.
-      res.json({
-        success: false,
-        mfa_required: true,
-        mfa_challenge_token: outcome.mfa_challenge_token,
-        available_factors: outcome.available_factors,
-      });
-      return;
-    }
-    setAuthCookies(res as Response, outcome.tokens);
-    res.json({ success: true, user: buildUserFromClaims(outcome.claims) });
-  });
 
-  const refresh: RequestHandler = asyncHandler(async (req, res) => {
-    const refreshToken = req.cookies.refresh_token;
-    try {
-      const { tokens, claims } = await service.refresh(refreshToken);
-      setAuthCookies(res as Response, tokens);
-      res.json({ success: true, user: buildUserFromClaims(claims) });
-    } catch (err) {
-      // Clear invalid refresh token cookie on any auth failure.
-      clearRefreshCookie(res as Response);
-      throw err;
-    }
-  });
 
-  // Logout — PUBLIC on purpose: must work even with an expired access token.
-  // Both auth cookies are httpOnly → JS cannot clear them; only the server
-  // can. Clearing them is the auth boundary (the refresh token becomes
-  // unreachable to the browser even if still valid at the IdP).
-  const logout: RequestHandler = asyncHandler(async (_req, res) => {
-    res.clearCookie("access_token", { path: "/" });
-    clearRefreshCookie(res as Response);
-    res.json({ success: true });
-  });
 
   const updateMe: RequestHandler = asyncHandler(async (req, res) => {
     const userId = requireUserId(req);
@@ -258,25 +217,6 @@ export function authSessionRouter() {
   });
 
   registerRoutes(router, [
-    {
-      method: "post",
-      path: "/api/v1/auth/login",
-      permission: rbacHandler([Permission.PUBLIC]),
-      middlewares: [validateBody(LoginBodySchema)],
-      handler: login,
-    },
-    {
-      method: "post",
-      path: "/api/v1/auth/refresh",
-      permission: rbacHandler([Permission.PUBLIC]),
-      handler: refresh,
-    },
-    {
-      method: "post",
-      path: "/api/v1/auth/logout",
-      permission: rbacHandler([Permission.PUBLIC]),
-      handler: logout,
-    },
     {
       method: "patch",
       path: "/api/v1/auth/me",

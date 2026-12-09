@@ -34,7 +34,6 @@
  */
 
 import { extJsonStringify, logger } from "@primebrick/sdk";
-import type { Response } from "express";
 import { randomUUID } from "crypto";
 import { request as httpRequest } from "http";
 import { request as httpsRequest } from "https";
@@ -54,7 +53,6 @@ import { requireActor, runAsSystem } from "@primebrick/sdk";
 import { parseUserAgent, truncateUserAgent } from "../utils/ua-parser.js";
 import { decodeAaguid, inferOsFromAaguid } from "../utils/aaguid-decoder.js";
 import {
-  setAuthCookies,
   buildUserFromClaims,
   type TokenSet,
 } from "./auth-session.service.js";
@@ -136,6 +134,8 @@ export interface WebauthnSigninFinishResult {
   user: ReturnType<typeof buildUserFromClaims>;
   /** Resolved user_profiles.uuid (for auth event logging). */
   user_uuid?: string;
+  /** Issued token set — the TRANSPORT layer writes the cookies (never serialized in the JSON body). */
+  tokens: TokenSet;
 }
 
 export interface WebauthnCredentialInfo {
@@ -428,7 +428,6 @@ export class WebauthnService extends DomainService<Record<string, unknown>> {
     nonce: string,
     credential: unknown,
     origin: string,
-    res: Response,
     requestCtx?: AuthRequestContext,
   ): Promise<WebauthnSigninFinishResult> {
     const cfg = await this.requireWebauthnEnabled();
@@ -560,7 +559,7 @@ export class WebauthnService extends DomainService<Record<string, unknown>> {
       );
     }
 
-    setAuthCookies(res, tokens);
+    // Cookie writing is the transport layer's job — tokens ride the result, never the body.
 
     // Best-effort: sync passkeys from Casdoor to PG so has_passkey is correct.
     // Non-blocking — if this fails, the signin still succeeded.
@@ -652,7 +651,7 @@ export class WebauthnService extends DomainService<Record<string, unknown>> {
       request_ctx: requestCtx,
     });
 
-    return { success: true, user: buildUserFromClaims(claims), user_uuid: userUuid };
+    return { success: true, user: buildUserFromClaims(claims), user_uuid: userUuid, tokens };
   }
 
   // --- Signup (enrollment) -------------------------------------------------
