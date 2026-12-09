@@ -29,6 +29,7 @@
 
 import type { IRouter, RequestHandler } from "express";
 import type { DeclaredHandler } from "../modules/auth/rbac.middleware.js";
+import { GOVERNED_ROUTE_TAG } from "./route-gate.js";
 
 export type HttpMethod = "get" | "post" | "put" | "patch" | "delete";
 
@@ -54,6 +55,10 @@ export interface RouteDef {
 export function registerRoutes(router: IRouter, defs: RouteDef[]): void {
   for (const def of defs) {
     const chain: RequestHandler[] = [def.permission, ...(def.middlewares ?? []), def.handler];
+    // Boot-gate tagging: registerRoutes is a governed registration path while
+    // it survives — handlers carry the tag so enforceRouteGate can distinguish
+    // them from raw Express registrations. See src/http/route-gate.ts.
+    for (const h of chain) (h as unknown as Record<symbol, unknown>)[GOVERNED_ROUTE_TAG] = true;
     router[def.method](def.path, ...chain);
   }
 }

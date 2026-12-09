@@ -47,6 +47,41 @@ import { shutdownTelemetry, flushLogsSync, mountPartitionMaintenanceJob, mountSe
 import { makePartitionMaintenanceJob, makeSequenceReviveJob, entityApiName, getEntityPersistenceMeta } from "@primebrick/dal-pg";
 import { ENTITY_REGISTRY } from "./domain/entities/registry.js";
 import { servedEntityDecl } from "./db/entity-name-registry.js";
+import { enforceRouteGate, type RouteGateOptOut } from "./http/route-gate.js";
+
+// Route-gate opt-out registry — the visible census of non-factory surface.
+// Every entry: a raw/legacy route that is allowed to exist TEMPORARILY,
+// with the reason that ratifies it. Shrinks as migration slices land.
+const ROUTE_GATE_OPT_OUTS: RouteGateOptOut[] = [
+  // ─── MCP protocol transport — PERMANENT opt-out ─────────────────────────
+  // Streamable HTTP transport with its own bearer auth (requireBearerAuth) —
+  // a protocol endpoint, never a factory route by design. Exact match: cannot
+  // mask the oauth subpaths below.
+  { match: "/mcp", reason: "MCP Streamable HTTP transport — protocol endpoint, own bearer auth (permanent)" },
+  // ─── OAuth 2.1 flow endpoints — S5 migration targets (Turn 9) ────────────
+  // client_secret brute-force + DCR flooding surface — the last open public
+  // credentialed attack surface. Migration requires factory form-body support
+  // (RFC6749 mandates application/x-www-form-urlencoded on /token).
+  { match: "/mcp/oauth/register*", reason: "S5 migration target — Turn 9 (DCR flooding surface)" },
+  { match: "/mcp/oauth/authorize", reason: "S5 migration target — Turn 9 (GET redirect flow)" },
+  { match: "/mcp/oauth/callback", reason: "S5 migration target — Turn 9 (GET redirect flow)" },
+  { match: "/mcp/oauth/token", reason: "S5 migration target — Turn 9 (client_secret brute-force surface)" },
+  // ─── Authed surface — Phase 2 wiring (ratified plan scope) ───────────────
+  { match: "/api/v1/modules", reason: "module discovery — authed surface, Phase 2 wiring" },
+  { match: "/api/v1/system/services*", reason: "service registry reads/admin — authed surface, Phase 2 wiring" },
+  { match: "/api/v1/system/mcp/*", reason: "mcp tool introspection — authed surface, Phase 2 wiring" },
+  { match: "/api/v1/system/docs/pack", reason: "docs pack serving — authed surface, Phase 2 wiring" },
+  { match: "/api/v1/system/organizations/active", reason: "authed surface, Phase 2 wiring" },
+  { match: "/api/v1/system/roles/active", reason: "authed surface, Phase 2 wiring" },
+  { match: "/api/v1/system/permissions", reason: "authed surface, Phase 2 wiring" },
+  { match: "/api/v1/system/db-migration*", reason: "migration admin — authed surface, Phase 2 wiring" },
+  { match: "/api/v1/system/translations*", reason: "authed translations reads — Phase 2 wiring (public variant already factory-migrated in S2)" },
+  { match: "/api/v1/entities/translation*", reason: "translation entity CRUD — authed surface, Phase 2 wiring" },
+  { match: "/api/v1/entities/:entity/:uuid/presence*", reason: "presence surface — authed, Phase 2 wiring" },
+  // ─── Platform proxies — internal class, Phase 2 wiring ───────────────────
+  { match: "/svc/*", reason: "service proxy wildcard — internal class, Phase 2 wiring" },
+  { match: "/api/v1/ai/*", reason: "ai proxy wildcard — internal class, Phase 2 wiring" },
+];
 
 // Closed-set env contract: DATABASE_URL is the ONLY env var this
 // service may consume — any violation crashes before listen.
@@ -117,6 +152,12 @@ mountModules(app);
 mountMcp(app, "/mcp");
 
 app.use(errorHandler);
+
+// Boot-gate enforce (security-auth-bruteforce-hardening Turn 8): the server
+// must be physically incapable of booting with undeclared custom routes.
+// Runs after ALL wiring, before listen. The opt-out registry is the visible,
+// shrinking census of the migration surface — every entry carries its reason.
+enforceRouteGate(app, { optOuts: ROUTE_GATE_OPT_OUTS });
 
 // Bind the port BEFORE any DB-dependent startup work so /health stays
 // answerable even when Postgres is down (returns 503 + JSON, not a proxy 502).
