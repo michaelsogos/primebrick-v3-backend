@@ -43,6 +43,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pool } from "pg";
+import { acquireLiveStackLock, releaseLiveStackLock } from "./live-stack-lock.js";
 
 const BASE_URL = "http://localhost:3001";
 const CAPTURE = process.env.CAPTURE_BASELINE === "1";
@@ -64,6 +65,7 @@ interface GoldenFixture {
 }
 
 let serverReachable = false;
+let lockOwner: string | null = null;
 let redisClient: { sendCommand: (args: string[]) => Promise<unknown> } | null = null;
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -101,9 +103,11 @@ beforeAll(async () => {
   } catch {
     redisClient = null;
   }
-}, 30_000);
+  if (serverReachable) lockOwner = await acquireLiveStackLock(redisClient);
+}, 120_000);
 
 afterAll(async () => {
+  await releaseLiveStackLock(redisClient, lockOwner);
   try {
     if (redisClient) {
       const { closeRedisClient } = await import("@primebrick/sdk");

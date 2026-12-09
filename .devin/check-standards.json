@@ -38,6 +38,7 @@
       "allowPaths": [
         "controllers/http/__tests__/credentialed-migration.spec.ts",
         "controllers/http/__tests__/public-migration.spec.ts",
+        "controllers/http/__tests__/welcome-migration.spec.ts",
         "modules/auth/casdoor-api-client.ts",
         "modules/auth/mfa-challenge-token.ts",
         "modules/auth/services/auth-session.service.ts",

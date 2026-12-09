@@ -1,0 +1,25 @@
+{
+  "captured_at": "2026-12-09T09:23:28.991Z",
+  "endpoints": {
+    "welcome_verify_garbage": {
+      "status": 200,
+      "body": "{\"valid\":false,\"display_name\":\"\",\"expires_at\":\"\"}"
+    },
+    "welcome_send_otp_garbage": {
+      "status": 200,
+      "body": "{\"sent\":false}"
+    },
+    "welcome_verify_otp_garbage": {
+      "status": 200,
+      "body": "{\"verified\":false}"
+    },
+    "welcome_complete_garbage": {
+      "status": 400,
+      "body": "{\"type\":\"/errors/validation-error\",\"title\":\"Validation error\",\"status\":400,\"detail\":\"Invalid or expired invitation token\",\"internal_code\":\"VALIDATION_ERROR\",\"severity\":\"MEDIUM\"}"
+    },
+    "login_alert_garbage": {
+      "status": 200,
+      "body": "{\"success\":true}"
+    }
+  }
+}

@@ -22,8 +22,8 @@
  * - refresh/logout/signin-finish: explicit ip_only (informed choices — see plan).
  */
 
+import { z } from "zod";
 import { extJsonParse, parseCookieHeader, type RpcRoute, type TrafficKeyContext } from "@primebrick/sdk";
-import type { z } from "zod";
 import {
   LoginBodySchema,
   WebauthnSigninBeginSchema,
@@ -31,7 +31,7 @@ import {
   MfaLoginVerifySchema,
   MfaChallengeRefreshSchema,
 } from "../../../modules/auth/dto.js";
-import { makeAuthSessionService, makeWebauthnService, makeMfaService } from "./wiring.js";
+import { makeAuthSessionService, makeWebauthnService, makeMfaService, makeInvitationService } from "./wiring.js";
 import { buildUserFromClaims } from "../../../modules/auth/services/auth-session.service.js";
 import { WebauthnService } from "../../../modules/auth/services/webauthn.service.js";
 import { MfaService } from "../../../modules/auth/services/mfa.service.js";
@@ -132,6 +132,38 @@ function requestCtx(req: { headers: Record<string, unknown>; socket?: { remoteAd
     user_agent: headers["user-agent"],
   };
 }
+
+
+// ─── S4 — welcome/otp + login-alert: keyed on body.token (ratified) ──────────
+
+function invitationTokenKey(ctx: TrafficKeyContext): string | null {
+  const body = ctx.body as { token?: unknown } | undefined;
+  return typeof body?.token === "string" && body.token ? body.token : null;
+}
+
+// Anti-enumeration routes answer 200 with the outcome embedded in the body
+// ({"verified":false}...) — status-based success reward would reset the account
+// bucket on every FAILED brute-force attempt. success_reward:false is the whole
+// point of the OTP kill-shot. welcome/complete is exempt: its failures are real
+// non-2xx, so the default reward semantics stay correct there — but its schema
+// shares the token keyed bucket family; the flag only matters where failure is 2xx.
+const TOKEN_KEYED = { class: "auth-public", user_key: invitationTokenKey, success_reward: false } as const;
+
+const VerifyTokenSchema = z.object({ token: z.string().min(1, "Token is required") });
+const SendOtpSchema = z.object({ token: z.string().min(1, "Token is required") });
+const VerifyOtpSchema = z.object({
+  token: z.string().min(1, "Token is required"),
+  otp_code: z.string().length(6, "OTP code must be 6 digits"),
+});
+const CompleteInvitationSchema = z.object({
+  token: z.string().min(1, "Token is required"),
+  otp_code: z.string().length(6, "OTP code must be 6 digits"),
+  new_password: z.string().min(8, "Password must be at least 8 characters"),
+});
+const LoginAlertSchema = z.object({
+  alert_type: z.string().min(1, "Alert type is required"),
+  token: z.string().min(1, "Token is required"),
+});
 
 // ─── routes ──────────────────────────────────────────────────────────────────
 
@@ -261,6 +293,67 @@ export const authCredentialedRoutes: RpcRoute[] = [
       if (!parsed) return;
       const result = await makeMfaService().refreshLoginChallenge(parsed.mfa_challenge_token);
       sendJson(res, { success: true, ...result });
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/auth/welcome/verify",
+    auth: "public",
+    body: (raw) => raw,
+    traffic: { ...TOKEN_KEYED },
+    handler: async ({ res, body }) => {
+      const parsed = parseBody(VerifyTokenSchema, body, res, "/api/v1/auth/welcome/verify");
+      if (!parsed) return;
+      sendJson(res, await makeInvitationService().verifyToken(parsed.token));
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/auth/welcome/send-otp",
+    auth: "public",
+    body: (raw) => raw,
+    traffic: { ...TOKEN_KEYED },
+    handler: async ({ res, body }) => {
+      const parsed = parseBody(SendOtpSchema, body, res, "/api/v1/auth/welcome/send-otp");
+      if (!parsed) return;
+      sendJson(res, await makeInvitationService().sendOtp(parsed.token));
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/auth/welcome/verify-otp",
+    auth: "public",
+    body: (raw) => raw,
+    traffic: { ...TOKEN_KEYED },
+    handler: async ({ res, body }) => {
+      const parsed = parseBody(VerifyOtpSchema, body, res, "/api/v1/auth/welcome/verify-otp");
+      if (!parsed) return;
+      sendJson(res, await makeInvitationService().verifyOtp(parsed.token, parsed.otp_code));
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/auth/welcome/complete",
+    auth: "public",
+    body: (raw) => raw,
+    traffic: { ...TOKEN_KEYED },
+    handler: async ({ res, body }) => {
+      const parsed = parseBody(CompleteInvitationSchema, body, res, "/api/v1/auth/welcome/complete");
+      if (!parsed) return;
+      sendJson(res, await makeInvitationService().completeInvitation(parsed.token, parsed.otp_code, parsed.new_password));
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/auth/login-alert",
+    auth: "public",
+    body: (raw) => raw,
+    traffic: { ...TOKEN_KEYED },
+    handler: async ({ res, body }) => {
+      const parsed = parseBody(LoginAlertSchema, body, res, "/api/v1/auth/login-alert");
+      if (!parsed) return;
+      await makeInvitationService().processLoginAlert(parsed.alert_type, parsed.token);
+      sendJson(res, { success: true });
     },
   },
 ];
