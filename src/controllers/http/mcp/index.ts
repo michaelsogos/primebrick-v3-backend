@@ -23,7 +23,7 @@ import { requireBearerAuth, getOAuthProtectedResourceMetadataUrl } from "@modelc
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import { tokenVerifier } from "../../../modules/mcp/token-verifier.js";
 import { createMcpServer } from "../../../modules/mcp/mcp-server.js";
-import { oauthMetadataRouter, getPublicBaseUrl } from "./oauth-metadata.router.js";
+import { getPublicBaseUrl } from "./oauth-metadata.router.js";
 import { dcrRouter } from "./oauth-dcr.router.js";
 import { authorizeRouter } from "./oauth-authorize.router.js";
 import { tokenRouter } from "./oauth-token.router.js";
@@ -60,7 +60,6 @@ function mcpHandler(): RequestHandler {
 export function mountMcp(app: Express, path = "/mcp"): void {
   // ─── OAuth 2.1 Discovery Endpoints (RFC 9728 + RFC 8414) ──────────────────
   // Mount the metadata router at the app root (serves /.well-known/* paths)
-  app.use(oauthMetadataRouter());
 
   // ─── OAuth 2.1 Endpoints (DCR, Authorize, Token) ──────────────────────────
   // Mount under /mcp/oauth/*

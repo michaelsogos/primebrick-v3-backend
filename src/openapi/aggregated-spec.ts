@@ -11,7 +11,6 @@
  */
 
 import { logger, extJsonParse, extJsonStringify } from '@primebrick/sdk';
-import { Router } from "express";
 import { mergedOpenApiSpec } from "./spec.js";
 import { ServiceRegistryService } from "../modules/system/service-registry.service.js";
 import { internalFetch } from "@primebrick/sdk";
@@ -20,14 +19,10 @@ import { internalFetch } from "@primebrick/sdk";
 let cachedSpec: { spec: unknown; timestamp: number } | null = null;
 const CACHE_TTL_MS = 30_000;
 
-export function aggregatedOpenApiRouter() {
-  const router = Router();
-
-  router.get("/api/v1/openapi/aggregated.json", async (_req, res) => {
+export async function buildAggregatedOpenApiSpec(): Promise<unknown> {
     // Return cached spec if fresh
     if (cachedSpec && Date.now() - cachedSpec.timestamp < CACHE_TTL_MS) {
-      res.json(cachedSpec.spec);
-      return;
+      return cachedSpec.spec;
     }
 
     // Start with a deep copy of the BE's own (merged) spec
@@ -46,8 +41,7 @@ export function aggregatedOpenApiRouter() {
         title: "Primebrick API (partial — service registry unavailable)",
         description: "Only the backend spec is included. Microservice specs could not be fetched.",
       };
-      res.json(aggregated);
-      return;
+      return aggregated;
     }
 
     // Merge each online microservice's spec
@@ -126,8 +120,5 @@ export function aggregatedOpenApiRouter() {
     // Cache the result
     cachedSpec = { spec: aggregated, timestamp: Date.now() };
 
-    res.json(aggregated);
-  });
-
-  return router;
+    return aggregated;
 }

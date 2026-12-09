@@ -811,6 +811,10 @@ export class ConfigEntriesService extends DomainService<
       // process (no restarts) and broadcast `config.changed` to microservices.
       const { applyTelemetryConfigFromDb } = await import("../../../observability/telemetry.js");
       await applyTelemetryConfigFromDb();
+      // Security rate-limit rows live in config_entries too — refresh the
+      // SDK in-process holder (read by the factory chain on every request).
+      const { refreshSecurityRateLimitConfig } = await import("../security-rate-limit-config.js");
+      await refreshSecurityRateLimitConfig();
     } catch (err) {
       logger.warn(
         "Failed to reload auth config cache after write. " +

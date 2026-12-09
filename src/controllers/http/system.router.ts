@@ -104,13 +104,6 @@ export function systemRouter() {
     }),
   );
 
-  router.get(
-    "/api/v1/system/password-policy",
-    rbacHandler([Permission.PUBLIC]),
-    asyncHandler(async (_req, res) => {
-      res.json(await service.getPasswordPolicy());
-    }),
-  );
 
   router.get(
     "/api/v1/system/services",

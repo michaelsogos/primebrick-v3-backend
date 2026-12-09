@@ -4,13 +4,11 @@ import "./observability/logging-init.js"; // must stay first import — async co
 import cors from "cors";
 import express, { type Response } from "express";
 import cookieParser from "cookie-parser";
-import { extJsonMiddleware, extJsonBodyParser, extJsonParse, Permission, NatsClient, subscribeSharedConfig, logModuleStartup, logServiceStartup, resolveHttpBindHost, type HealthResponse } from "@primebrick/sdk";
+import { extJsonMiddleware, extJsonBodyParser, extJsonParse, Permission, NatsClient, subscribeSharedConfig, logModuleStartup, logServiceStartup, resolveHttpBindHost, makeRpcRouter, composeRouteHandlers } from "@primebrick/sdk";
 import type { NatsConnection } from "@nats-io/transport-node";
 import { mountModules } from "./modules/index.js";
 import CasdoorSDK from "casdoor-nodejs-sdk";
 import { getConfigEntriesService, type AuthConfigDb } from "./modules/auth/services/config-entries.service.js";
-import { openApiRouter } from "./openapi/router.js";
-import { aggregatedOpenApiRouter } from "./openapi/aggregated-router.js";
 import { errorHandler } from "./http/error-handler.js";
 import { initDal, getDal } from "./db/dal-gateway.js";
 import { isDatabaseUnavailableError } from "./http/api-errors.js";
@@ -39,6 +37,11 @@ import { StaleDetectionJob } from "./controllers/nats-sub/stale-detection-job.js
 import { ModuleDiscoveryService } from "./modules/system/module-discovery.service.js";
 import { serviceEventsBus } from "./modules/proxy/service-events-bus.js";
 import { initBackendTelemetry, getTelemetryShared } from "./observability/telemetry.js";
+import { mountFactoryRoutes } from "./http/sdk-route-adapter.js";
+import { authPublicRoutes } from "./controllers/http/auth/auth-public.routes.js";
+import { oauthPublicRoutes } from "./controllers/http/mcp/oauth-public.routes.js";
+import { refreshSecurityRateLimitConfig, getSecurityRateLimitShared } from "./modules/auth/security-rate-limit-config.js";
+import { readBackendVersion } from "./modules/system/health.service.js";
 import { shutdownTelemetry, flushLogsSync, mountPartitionMaintenanceJob, mountSequenceReviveJob, entityEventPayloadSchema } from "@primebrick/sdk";
 import { makePartitionMaintenanceJob, makeSequenceReviveJob, entityApiName, getEntityPersistenceMeta } from "@primebrick/dal-pg";
 import { ENTITY_REGISTRY } from "./domain/entities/registry.js";
@@ -60,6 +63,15 @@ const app = express();
 const port = 3001;
 
 app.use(cors({ origin: true }));
+
+// SDK factory-route adapter (S2 migration — security-auth-bruteforce-hardening):
+// mounted AFTER cors, BEFORE extJsonBodyParser — the factory chain reads the raw
+// body itself; non-matching requests pass through untouched to the legacy surface.
+{
+  const s2Routes = [...authPublicRoutes, ...oauthPublicRoutes];
+  const handler = composeRouteHandlers(makeRpcRouter(authPublicRoutes), makeRpcRouter(oauthPublicRoutes));
+  mountFactoryRoutes(app, handler, s2Routes);
+}
 // Use ext-json body parser instead of native express.json() to preserve
 // BigInt precision in request bodies (e.g. config values for bigint type).
 // ext-json is a superset of JSON: standard JSON is parsed correctly, and
@@ -70,206 +82,8 @@ app.use(extJsonMiddleware());
 
 type HealthCheckResult = { ok: boolean; version?: string; type?: string; model?: string; error?: string };
 
-function readBackendVersion(): string {
-  const here = dirname(fileURLToPath(import.meta.url)); // backend/src
-  const pkgPath = resolve(here, "..", "package.json");
-  const pkg = extJsonParse(readFileSync(pkgPath, "utf-8")) as { version?: string };
-  return pkg.version ?? "0.0.0";
-}
-
 const BACKEND_VERSION = readBackendVersion();
 
-async function checkDb(): Promise<HealthCheckResult> {
-  try {
-    const dal = getDal();
-    const { version } = await dal.serverVersion();
-    // version() returns e.g. "PostgreSQL 18.0, compiled by Visual C++ ..."
-    const versionMatch = version.match(/PostgreSQL\s+([\d.]+)/);
-    return { ok: true, version: versionMatch?.[1] };
-  } catch (e) {
-    if (isDatabaseUnavailableError(e)) return { ok: false };
-    return { ok: false };
-  }
-}
-
-async function checkIdp(): Promise<HealthCheckResult> {
-  try {
-    // Closed-set env contract: no env fallbacks — IDP configuration lives in
-    // config_entries only. A missing config is an honest "unhealthy", not a
-    // fake default pointing at a wrong IDP.
-    let casdoorEndpoint: string | undefined;
-    let clientId: string | undefined;
-    let clientSecret: string | undefined;
-    let orgName = "admin";
-
-    try {
-      const dbConfig = await getConfigEntriesService().loadAuthConfigOnly();
-      casdoorEndpoint = dbConfig.idp_endpoint || casdoorEndpoint;
-      clientId = dbConfig.idp_client_id || clientId;
-      clientSecret = dbConfig.idp_client_secret || clientSecret;
-      orgName = dbConfig.idp_organization || orgName;
-    } catch (error) {
-      logger.warn("Could not load IDP configuration from database:", { tags: ["core"], error: error });
-    }
-
-    if (!casdoorEndpoint || !clientId || !clientSecret) {
-      return { ok: false, error: "idp config missing" };
-    }
-
-    // Call the correct version endpoint from Casdoor docs with authentication
-    const url = new URL(`${casdoorEndpoint}/api/get-version-info`);
-    url.searchParams.set("clientId", clientId);
-    url.searchParams.set("clientSecret", clientSecret);
-
-    const versionResponse = await fetch(url.toString(), {
-      method: "GET",
-      headers: {
-        "Content-Type": "application/json",
-      },
-    });
-
-    if (!versionResponse.ok) {
-      logger.error("Version endpoint returned non-OK status", { tags: ["core", `${versionResponse.status}`] });
-      return { ok: false };
-    }
-
-    const versionData = await versionResponse.text().then((t) => extJsonParse<any>(t)) as { status?: string; msg?: string; data?: { version?: string; commitId?: string; commitOffset?: number } };
-    return {
-      ok: true,
-      type: "Casdoor",
-      version: versionData.data?.version || "unknown",
-    };
-  } catch (e) {
-    logger.error(`Error:`, { tags: ["core"], error: (e as Error).message });
-    return { ok: false };
-  }
-}
-
-/**
- * Check Redis connectivity with an actual PING command.
- * Detects Redis going down AFTER startup (not just a null singleton check).
- * The version is cached at startup — no INFO query on every health probe.
- */
-async function checkRedis(): Promise<HealthCheckResult> {
-  const port = getCachePort();
-  if (!port) return { ok: false, error: "Redis not configured" };
-  try {
-    const ok = await port.ping();
-    if (!ok) return { ok: false, error: "Redis PING failed" };
-    return { ok: true, version: getRedisHealth().version };
-  } catch {
-    return { ok: false, error: "Redis PING threw" };
-  }
-}
-
-/**
- * Check NATS connectivity. Uses isConnected() (local check, no network round-trip).
- * The NATS client's built-in heartbeat/reconnection handles detecting actual
- * connectivity loss. Version is cached at startup from the INFO handshake.
- */
-function checkNats(): HealthCheckResult {
-  if (!NatsClient.isConnected()) return { ok: false, error: "NATS connection is not alive" };
-  const version = NatsClient.getServerVersion() ?? undefined;
-  return { ok: true, version };
-}
-
-/**
- * LLM health check — reads checks.llm from the AI microservice's public
- * /health probe (LLM connectivity + model + version for the version panel).
- * The shielded /api/v1/ai/health domain route is NOT usable here — it
- * requires client identity and 403s on unauthenticated probes.
- *
- * The AI microservice must be registered in service_registry with code='ai'.
- * If the AI microservice is not registered or not running, the LLM check
- * returns ok:false (the BE itself stays healthy — LLM is optional infra).
- */
-async function checkLlm(): Promise<HealthCheckResult> {
-  try {
-    const service = await new ServiceRegistryService().findByCode("ai");
-    if (!service || !service.base_url) {
-      return { ok: false, error: "AI microservice not registered in service_registry" };
-    }
-
-    // Public system probe (api-path-conventions: /health is always public,
-    // no client identity — mounted before the shield gate in the SDK).
-    // checks.llm carries { ok, model?, version?, error? } from the ai
-    // service's customHealthChecks.
-    const healthUrl = `${service.base_url}/health`;
-    // Bounded at 2.5s: the ai service is local — when healthy it answers in
-    // ms; the budget only burns while IT waits on its own upstream LLM probe.
-    // LLM must never gate the /health latency of the whole API.
-    const res = await fetch(healthUrl, { signal: AbortSignal.timeout(2500) });
-    if (!res.ok && res.status !== 503) {
-      return { ok: false, error: `AI microservice health failed: HTTP ${res.status}` };
-    }
-
-    const json = (await res.text().then((t) => extJsonParse<any>(t))) as {
-      ok: boolean;
-      checks?: { llm?: { ok: boolean; model?: string; version?: string; error?: string } };
-    };
-
-    if (!json.checks?.llm) {
-      return { ok: false, error: "AI microservice did not return LLM health info" };
-    }
-    const llmCheck = json.checks.llm;
-
-    return {
-      ok: llmCheck.ok,
-      model: llmCheck.model,
-      version: llmCheck.version,
-      ...(llmCheck.ok ? {} : { error: llmCheck.error ?? "LLM check failed" }),
-    };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "LLM check error" };
-  }
-}
-
-async function healthPayload(): Promise<HealthResponse> {
-  // Parallel: /health latency is bounded by the SLOWEST check, not the sum —
-  // the informational llm probe must not stack its wait on the critical path.
-  const [db, idp, redis, llm] = await Promise.all([
-    checkDb(),
-    checkIdp(),
-    checkRedis(),
-    checkLlm(),
-  ]);
-  const checks: Record<string, HealthCheckResult> = {
-    db,
-    idp,
-    redis,
-    nats: checkNats(),
-    // LLM is optional infrastructure — included for the version panel but
-    // does NOT affect the overall health status (BE stays 200 even if LLM is down).
-    llm,
-  };
-  // Only core infra (db, idp, redis, nats) determines overall health.
-  // LLM is reported but does not cause 503.
-  const isHealthy = ["db", "idp", "redis", "nats"].every((k) => checks[k].ok);
-  return {
-    ok: isHealthy,
-    service: "primebrick-api",
-    version: BACKEND_VERSION,
-    url: `http://localhost:${port}`,
-    checks,
-  };
-}
-
-/** 200 when ALL checks pass; 503 when any infrastructure component is down (same JSON body). */
-async function sendHealth(res: Response) {
-  const payload = await healthPayload();
-  res.status(payload.ok ? 200 : 503).json(payload);
-}
-
-// Public health endpoint - no authentication required
-app.get("/api/v1/health", async (_req, res) => {
-  await sendHealth(res);
-});
-
-// All /api/v1/* routes require authentication, EXCEPT the health endpoint
-// (already registered above) and the OpenAPI docs router (mounted before the
-// guard, so the spec stays publicly browsable for clients during integration).
-app.use(openApiRouter());
-app.use(aggregatedOpenApiRouter());
 
 // Use makeProtectedRouter for /modules endpoint
 const apiRouter = makeProtectedRouter();
@@ -439,6 +253,7 @@ async function refreshAuthConfig(): Promise<void> {
     logger.done("Auth settings resolved", { tags: ["core"] });
     // Telemetry/logging config lives in config_entries — init once DB is up.
     await initBackendTelemetry("primebrick-api", BACKEND_VERSION);
+    await refreshSecurityRateLimitConfig();
   } catch (err) {
     logger.warn(
       "loadAuthConfig failed (database unavailable?). Retrying in 5s.",
@@ -488,7 +303,7 @@ async function startServiceLifecycle(): Promise<void> {
     // (redis_url, telemetry) to microservices at boot and on config.changed.
     await subscribeSharedConfig(NatsClient, () => {
       const cfg = getAuthConfig();
-      return { redis_url: cfg.redis_url, telemetry: getTelemetryShared() };
+      return { redis_url: cfg.redis_url, telemetry: getTelemetryShared(), ...getSecurityRateLimitShared() };
     });
     // Identity FIRST: the lifecycle subscriber publishes service.gateway_online
     // and internal routes serve shield-verified calls — every NATS publish

@@ -10,11 +10,8 @@
  * errorHandler middleware) while still having access to the auth config.
  */
 
-import { logger } from "@primebrick/sdk";
-import { Router, type Request, type Response } from "express";
-import cors from "cors";
 import { buildOAuthProtectedResourceMetadata } from "@modelcontextprotocol/server";
-import { getAuthConfig, type AuthConfig } from "@primebrick/sdk";
+import type { AuthConfig } from "@primebrick/sdk";
 
 /**
  * Determine the public base URL of the BE.
@@ -64,7 +61,7 @@ export async function buildAuthorizationServerMetadata(baseUrl: string, cfg: Aut
 /**
  * Build the RFC 9728 Protected Resource Metadata document.
  */
-function buildProtectedResourceMetadata(
+export function buildProtectedResourceMetadata(
   oauthMetadata: Record<string, unknown>,
   resourceServerUrl: URL,
 ): Record<string, unknown> {
@@ -79,52 +76,3 @@ function buildProtectedResourceMetadata(
   });
 }
 
-/**
- * Build the OAuth metadata router (synchronous — metadata built lazily per request).
- *
- * Serves:
- *   - GET /.well-known/oauth-protected-resource/mcp — RFC 9728 PRM
- *   - GET /.well-known/oauth-authorization-server — RFC 8414 AS metadata
- */
-export function oauthMetadataRouter(): Router {
-  const router = Router();
-
-  // Permissive CORS for discovery endpoints
-  router.use(cors());
-
-  // GET /.well-known/oauth-authorization-server — RFC 8414 AS metadata
-  router.get("/.well-known/oauth-authorization-server", async (req: Request, res: Response) => {
-    try {
-      const baseUrl = getPublicBaseUrl(req);
-      const cfg = await getAuthConfig();
-      const metadata = await buildAuthorizationServerMetadata(baseUrl, cfg);
-      res.status(200).json(metadata);
-    } catch (err) {
-      logger.error("AS metadata error:", { tags: ["mcp"], error: err });
-      res.status(500).json({
-        error: "server_error",
-        error_description: err instanceof Error ? err.message : "Failed to build AS metadata",
-      });
-    }
-  });
-
-  // GET /.well-known/oauth-protected-resource/mcp — RFC 9728 PRM
-  router.get("/.well-known/oauth-protected-resource/mcp", async (req: Request, res: Response) => {
-    try {
-      const baseUrl = getPublicBaseUrl(req);
-      const cfg = await getAuthConfig();
-      const oauthMetadata = await buildAuthorizationServerMetadata(baseUrl, cfg);
-      const resourceServerUrl = new URL(`${baseUrl}/mcp`);
-      const prm = buildProtectedResourceMetadata(oauthMetadata, resourceServerUrl);
-      res.status(200).json(prm);
-    } catch (err) {
-      logger.error("PRM error:", { tags: ["mcp"], error: err });
-      res.status(500).json({
-        error: "server_error",
-        error_description: err instanceof Error ? err.message : "Failed to build PRM",
-      });
-    }
-  });
-
-  return router;
-}

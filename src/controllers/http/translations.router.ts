@@ -129,21 +129,6 @@ export function translationsRouter() {
   const writeModule = (req: { query: unknown }): string =>
     parseOrThrow(ModuleQuerySchema, req.query, "Missing or invalid module query param").module;
 
-  // ─── PUBLIC READ (no auth) ──────────────────────────────────────────────
-  router.get(
-    "/api/v1/system/translations/public/:language",
-    rbacHandler([Permission.PUBLIC]),
-    validateLanguageParam,
-    asyncHandler(async (req, res, next) => {
-      res.locals.cacheEntry = await service.getI18nDict("app", req.params.language as string);
-      next();
-    }),
-    etagMiddleware(),
-    asyncHandler(async (_req, res) => {
-      res.json((res.locals.cacheEntry as CacheEntry<I18nDict>).data);
-    }),
-  );
-
   // ─── RUNTIME READ (authenticated user) ──────────────────────────────────
   // findTranslations — the one documented cross-domain translation read:
   // only the caller-requested keys, one query surface, never a full dump.
