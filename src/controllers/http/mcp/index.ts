@@ -24,9 +24,6 @@ import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import { tokenVerifier } from "../../../modules/mcp/token-verifier.js";
 import { createMcpServer } from "../../../modules/mcp/mcp-server.js";
 import { getPublicBaseUrl } from "./oauth-metadata.router.js";
-import { dcrRouter } from "./oauth-dcr.router.js";
-import { authorizeRouter } from "./oauth-authorize.router.js";
-import { tokenRouter } from "./oauth-token.router.js";
 
 /**
  * Build the MCP middleware that handles POST /mcp requests.
@@ -60,12 +57,6 @@ function mcpHandler(): RequestHandler {
 export function mountMcp(app: Express, path = "/mcp"): void {
   // ─── OAuth 2.1 Discovery Endpoints (RFC 9728 + RFC 8414) ──────────────────
   // Mount the metadata router at the app root (serves /.well-known/* paths)
-
-  // ─── OAuth 2.1 Endpoints (DCR, Authorize, Token) ──────────────────────────
-  // Mount under /mcp/oauth/*
-  app.use("/mcp/oauth", dcrRouter());
-  app.use("/mcp/oauth", authorizeRouter());
-  app.use("/mcp/oauth", tokenRouter());
 
   // ─── MCP Endpoint with Bearer Auth ────────────────────────────────────────
   // Build the PRM URL for the 401 challenge so clients can discover the AS.

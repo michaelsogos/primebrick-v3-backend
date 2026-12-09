@@ -58,14 +58,6 @@ const ROUTE_GATE_OPT_OUTS: RouteGateOptOut[] = [
   // a protocol endpoint, never a factory route by design. Exact match: cannot
   // mask the oauth subpaths below.
   { match: "/mcp", reason: "MCP Streamable HTTP transport — protocol endpoint, own bearer auth (permanent)" },
-  // ─── OAuth 2.1 flow endpoints — S5 migration targets (Turn 9) ────────────
-  // client_secret brute-force + DCR flooding surface — the last open public
-  // credentialed attack surface. Migration requires factory form-body support
-  // (RFC6749 mandates application/x-www-form-urlencoded on /token).
-  { match: "/mcp/oauth/register*", reason: "S5 migration target — Turn 9 (DCR flooding surface)" },
-  { match: "/mcp/oauth/authorize", reason: "S5 migration target — Turn 9 (GET redirect flow)" },
-  { match: "/mcp/oauth/callback", reason: "S5 migration target — Turn 9 (GET redirect flow)" },
-  { match: "/mcp/oauth/token", reason: "S5 migration target — Turn 9 (client_secret brute-force surface)" },
   // ─── Authed surface — Phase 2 wiring (ratified plan scope) ───────────────
   { match: "/api/v1/modules", reason: "module discovery — authed surface, Phase 2 wiring" },
   { match: "/api/v1/system/services*", reason: "service registry reads/admin — authed surface, Phase 2 wiring" },
