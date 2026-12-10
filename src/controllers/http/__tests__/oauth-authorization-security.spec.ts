@@ -10,15 +10,17 @@
  * Contracts pinned here:
  *  1. PKCE is mandatory on GET /mcp/oauth/authorize — no code_challenge means
  *     a controlled OAuth 4xx, never entry into the Casdoor authorization flow.
- *  2. the callback rejects a foreign/self-crafted state payload instead of
+ *  2. consent is a server-side transaction fact — a client-supplied
+ *     consent_approved query flag never skips the consent step.
+ *  3. the callback rejects a foreign/self-crafted state payload instead of
  *     redirecting a victim code to the attacker's redirect URI.
- *  3. even when the attacker chose the PKCE challenge and knows the correct
+ *  4. even when the attacker chose the PKCE challenge and knows the correct
  *     verifier, a code outside a BE-initiated transaction is not redeemable
  *     through POST /mcp/oauth/token with the attacker's DCR client.
- *  4. a wrong verifier never redeems a challenge-bound code.
- *  5. a no-PKCE code is not redeemable through the MCP token endpoint, with
+ *  5. a wrong verifier never redeems a challenge-bound code.
+ *  6. a no-PKCE code is not redeemable through the MCP token endpoint, with
  *     or without a spurious verifier (PKCE downgrade resistance).
- *  6. zero residue — probe user and RUN-unique DCR clients are destroyed.
+ *  7. zero residue — probe user and RUN-unique DCR clients are destroyed.
  *
  * Harness: same live-stack discipline as oauth-success-path.spec.ts. Codes are
  * minted by POST /api/login type:"code" with the probe user's known random
@@ -334,6 +336,36 @@ describe("oauth authorization security — attacker-crafted state and PKCE", () 
     );
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect(res.status).toBeLessThan(500);
+    expect(location ?? "").not.toContain("/login/oauth/authorize");
+  });
+
+  it("never treats a client-supplied consent_approved flag as proof of user consent", async () => {
+    if (!serverReachable) {
+      console.warn("live stack unreachable on :3001 — skipping cleanly");
+      return;
+    }
+    expect(attackerClient).toBeTruthy();
+    const pkce = pkcePair();
+    const res = await manualFetch(
+      `${BASE_URL}/mcp/oauth/authorize?` +
+        new URLSearchParams({
+          client_id: attackerClient!.client_id,
+          redirect_uri: ATTACKER_REDIRECT,
+          response_type: "code",
+          state: `consent-bypass-${RUN}`,
+          scope: "openid profile email",
+          consent_approved: "true",
+          code_challenge: pkce.challenge,
+          code_challenge_method: "S256",
+        }).toString(),
+    );
+    const location = res.headers.get("location");
+    const body = await res.text();
+    console.warn(
+      `[oauth-security-evidence] consent_flag_bypass status=${res.status} location=${location ?? "none"} body=${body.slice(0, 180)}`,
+    );
+    expect([302, 303]).toContain(res.status);
+    expect(location ?? "").toContain("/mcp/consent");
     expect(location ?? "").not.toContain("/login/oauth/authorize");
   });
 
