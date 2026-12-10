@@ -34,7 +34,7 @@
  */
 
 import { extJsonStringify, logger } from "@primebrick/sdk";
-import { randomUUID } from "crypto";
+import { randomBytes, randomUUID } from "crypto";
 import { request as httpRequest } from "http";
 import { request as httpsRequest } from "https";
 
@@ -149,6 +149,51 @@ export interface WebauthnCredentialInfo {
   user_agent?: string;
   os?: string;
   device_model?: string;
+}
+
+// --- R18 anti-enumeration fake ceremony -------------------------------------
+//
+// Casdoor embeds the user-existence oracle verbatim in the 200 body of
+// webauthn/signin/begin ("The user: acme/x doesn't exist" / "Found no
+// credentials for this user" — byte proof in auth-uniform-responses.spec.ts).
+// The wire NEVER forwards it: unknown users and existing users without
+// passkeys both receive well-formed fake publicKey options, byte-shape
+// identical to a real ceremony response. The fake session is stashed under a
+// sentinel so signinFinish fails uniformly without ever reaching Casdoor.
+// The true reason is preserved in the audit plane (auth_events) — the wire
+// stays uniform, the SIEM keeps the oracle detail.
+
+const FAKE_SESSION_SENTINEL = "__r18_fake_ceremony__";
+
+function base64url(buf: Buffer): string {
+  return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function isCasdoorEmbeddedError(options: unknown): options is { status: string; msg?: string } {
+  return (
+    typeof options === "object" &&
+    options !== null &&
+    (options as { status?: unknown }).status === "error" &&
+    !("publicKey" in options)
+  );
+}
+
+function buildFakePublicKeyOptions(origin: string): { publicKey: Record<string, unknown> } {
+  const rpId = new URL(origin).hostname;
+  return {
+    publicKey: {
+      challenge: base64url(randomBytes(32)),
+      rpId,
+      allowCredentials: [
+        {
+          type: "public-key",
+          id: base64url(randomBytes(32)),
+        },
+      ],
+      timeout: 60000,
+      userVerification: "preferred",
+    },
+  };
 }
 
 // --- Session relay (Redis-backed, multi-instance) -------------------------
@@ -385,6 +430,7 @@ export class WebauthnService extends DomainService<Record<string, unknown>> {
   async signinBegin(
     username: string | undefined,
     origin: string,
+    requestCtx?: AuthRequestContext,
   ): Promise<WebauthnBeginResult> {
     const cfg = await this.requireWebauthnEnabled();
     const params = new URLSearchParams();
@@ -412,6 +458,21 @@ export class WebauthnService extends DomainService<Record<string, unknown>> {
 
     const cookie = response.headers.get("set-cookie") ?? "";
     const options = await response.json();
+
+    // R18: never forward the embedded user-existence oracle — substitute a
+    // well-formed fake ceremony and preserve the true reason in auth_events.
+    if (isCasdoorEmbeddedError(options)) {
+      await getAuthEventsService().insertEvent({
+        event_type: "login_failed",
+        success: false,
+        attempted_username: username,
+        failure_reason: `webauthn_begin: ${(options.msg ?? "embedded error").slice(0, 480)}`,
+        request_ctx: requestCtx,
+      });
+      const nonce = await stashCasdoorSession(FAKE_SESSION_SENTINEL);
+      return { nonce, options: buildFakePublicKeyOptions(origin) };
+    }
+
     const nonce = await stashCasdoorSession(cookie);
     return { nonce, options };
   }
@@ -435,6 +496,15 @@ export class WebauthnService extends DomainService<Record<string, unknown>> {
     if (!cookie) {
       throw new UnauthorizedError("WebAuthn session expired or not found", {
         internal_code: "webauthn_session_expired",
+      });
+    }
+
+    // R18: a sentinel session means the begin was a fake ceremony (unknown
+    // user / no passkeys) — no valid assertion can exist. Fail uniformly,
+    // never forward the attempt to Casdoor.
+    if (cookie === FAKE_SESSION_SENTINEL) {
+      throw new UnauthorizedError("WebAuthn sign-in failed", {
+        internal_code: "AUTH_FAILED",
       });
     }
 
@@ -699,6 +769,8 @@ export class WebauthnService extends DomainService<Record<string, unknown>> {
 
     const cookie = response.headers.get("set-cookie") ?? "";
     const options = await response.json();
+
+
     const nonce = await stashCasdoorSession(cookie);
     return { nonce, options };
   }
@@ -724,6 +796,15 @@ export class WebauthnService extends DomainService<Record<string, unknown>> {
     if (!cookie) {
       throw new UnauthorizedError("WebAuthn session expired or not found", {
         internal_code: "webauthn_session_expired",
+      });
+    }
+
+    // R18: a sentinel session means the begin was a fake ceremony (unknown
+    // user / no passkeys) — no valid assertion can exist. Fail uniformly,
+    // never forward the attempt to Casdoor.
+    if (cookie === FAKE_SESSION_SENTINEL) {
+      throw new UnauthorizedError("WebAuthn sign-in failed", {
+        internal_code: "AUTH_FAILED",
       });
     }
 

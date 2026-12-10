@@ -195,7 +195,11 @@ describe.skipIf(CAPTURE)("contract 1 — behavior-preserving golden comparison",
   const normalize = (s: string) =>
     s
       .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<uuid>")
-      .replace(/s3spec-golden-[a-z0-9]+/gi, "<golden-user>");
+      .replace(/s3spec-golden-[a-z0-9]+/gi, "<golden-user>")
+      // R18 fake-ceremony randomness — challenge + credential id are random
+      // per-run by design (indistinguishable-from-real IS the contract).
+      .replace(/"challenge":"[A-Za-z0-9_-]+"/g, '"challenge":"<rand>"')
+      .replace(/"id":"[A-Za-z0-9_-]+"/g, '"id":"<rand>"');
   for (const p of probes()) {
     it(`${p.key} — status and body byte-identical to baseline`, async () => {
       if (!serverReachable) return;

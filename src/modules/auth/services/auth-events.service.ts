@@ -44,7 +44,11 @@ export type AuthEventType =
   | "login"
   | "login_failed"
   | "mfa_verify"
-  | "passkey_signin";
+  | "passkey_signin"
+  | "welcome_verify_failed"
+  | "welcome_otp_send_failed"
+  | "welcome_otp_verify_failed"
+  | "welcome_complete_failed";
 
 /** Parameters for inserting an auth event. */
 export interface InsertAuthEventParams {

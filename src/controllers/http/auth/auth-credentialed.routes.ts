@@ -238,7 +238,7 @@ export const authCredentialedRoutes: RpcRoute[] = [
     handler: async ({ req, res, body }) => {
       const parsed = parseBody(WebauthnSigninBeginSchema, body, res, "/api/v1/auth/webauthn/signin/begin");
       if (!parsed) return;
-      const result = await makeWebauthnService().signinBegin(parsed.username, browserOrigin(req));
+      const result = await makeWebauthnService().signinBegin(parsed.username, browserOrigin(req), requestCtx(req));
       sendJson(res, result);
     },
   },
@@ -301,10 +301,10 @@ export const authCredentialedRoutes: RpcRoute[] = [
     auth: "public",
     body: (raw) => raw,
     traffic: { ...TOKEN_KEYED },
-    handler: async ({ res, body }) => {
+    handler: async ({ req, res, body }) => {
       const parsed = parseBody(VerifyTokenSchema, body, res, "/api/v1/auth/welcome/verify");
       if (!parsed) return;
-      sendJson(res, await makeInvitationService().verifyToken(parsed.token));
+      sendJson(res, await makeInvitationService().verifyToken(parsed.token, requestCtx(req)));
     },
   },
   {
@@ -313,10 +313,10 @@ export const authCredentialedRoutes: RpcRoute[] = [
     auth: "public",
     body: (raw) => raw,
     traffic: { ...TOKEN_KEYED },
-    handler: async ({ res, body }) => {
+    handler: async ({ req, res, body }) => {
       const parsed = parseBody(SendOtpSchema, body, res, "/api/v1/auth/welcome/send-otp");
       if (!parsed) return;
-      sendJson(res, await makeInvitationService().sendOtp(parsed.token));
+      sendJson(res, await makeInvitationService().sendOtp(parsed.token, requestCtx(req)));
     },
   },
   {
@@ -325,10 +325,10 @@ export const authCredentialedRoutes: RpcRoute[] = [
     auth: "public",
     body: (raw) => raw,
     traffic: { ...TOKEN_KEYED },
-    handler: async ({ res, body }) => {
+    handler: async ({ req, res, body }) => {
       const parsed = parseBody(VerifyOtpSchema, body, res, "/api/v1/auth/welcome/verify-otp");
       if (!parsed) return;
-      sendJson(res, await makeInvitationService().verifyOtp(parsed.token, parsed.otp_code));
+      sendJson(res, await makeInvitationService().verifyOtp(parsed.token, parsed.otp_code, requestCtx(req)));
     },
   },
   {
@@ -337,10 +337,10 @@ export const authCredentialedRoutes: RpcRoute[] = [
     auth: "public",
     body: (raw) => raw,
     traffic: { ...TOKEN_KEYED },
-    handler: async ({ res, body }) => {
+    handler: async ({ req, res, body }) => {
       const parsed = parseBody(CompleteInvitationSchema, body, res, "/api/v1/auth/welcome/complete");
       if (!parsed) return;
-      sendJson(res, await makeInvitationService().completeInvitation(parsed.token, parsed.otp_code, parsed.new_password));
+      sendJson(res, await makeInvitationService().completeInvitation(parsed.token, parsed.otp_code, parsed.new_password, requestCtx(req)));
     },
   },
   {

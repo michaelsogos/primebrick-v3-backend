@@ -32,6 +32,11 @@ import {
   NotFoundError,
   ValidationError,
 } from "../../../http/api-errors.js";
+import {
+  getAuthEventsService,
+  type AuthEventType,
+  type AuthRequestContext,
+} from "./auth-events.service.js";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -408,24 +413,65 @@ export class InvitationService extends DomainService<Record<string, unknown>> {
    * Verify an invitation token (PUBLIC endpoint).
    * Returns display_name + expires_at — NEVER the email.
    */
-  async verifyToken(token: string): Promise<VerifyResult> {
+  /**
+   * R18 uniform failure — writes the TRUE machine reason to the audit plane
+   * (`auth_events`, best-effort, never throws), then throws the byte-uniform
+   * 422 the wire contract requires. The wire never distinguishes failure
+   * modes; the audit plane always preserves them. Never log raw tokens or
+   * OTP codes in failure_reason — stable machine strings only.
+   */
+  private async failUniform(params: {
+    event_type: AuthEventType;
+    failure_reason: string;
+    invitation?: UserInvitationEntity | null;
+    request_ctx?: AuthRequestContext;
+    internal_code: string;
+    detail: string;
+    instance: string;
+  }): Promise<never> {
+    await getAuthEventsService().insertEvent({
+      event_type: params.event_type,
+      success: false,
+      user_profile_uuid: params.invitation?.user_profile_uuid,
+      failure_reason: params.failure_reason,
+      request_ctx: params.request_ctx,
+    });
+    throw new ApiError("/errors/verification-failed", "Verification failed", 422, params.detail, {
+      instance: params.instance,
+      internal_code: params.internal_code,
+      severity: "MEDIUM",
+    });
+  }
+
+  async verifyToken(token: string, requestCtx?: AuthRequestContext): Promise<VerifyResult> {
     const tokenHash = this.hashToken(token);
     const invitation = await this.findInvitationByTokenHash(tokenHash);
 
+    const fail = (reason: string, inv: UserInvitationEntity | null) =>
+      this.failUniform({
+        event_type: "welcome_verify_failed",
+        failure_reason: reason,
+        invitation: inv,
+        request_ctx: requestCtx,
+        internal_code: "WELCOME_VERIFICATION_FAILED",
+        detail: "The invitation link could not be verified",
+        instance: "/api/v1/auth/welcome/verify",
+      });
+
     if (!invitation) {
-      return { valid: false, display_name: "", expires_at: "" };
+      return fail("token_not_found", null);
     }
 
     if (invitation.status === "COMPLETED") {
-      return { valid: false, display_name: "", expires_at: "" };
+      return fail("invitation_completed", invitation);
     }
 
     if (invitation.status === "REVOKED") {
-      return { valid: false, display_name: "", expires_at: "" };
+      return fail("invitation_revoked", invitation);
     }
 
     if (new Date(invitation.expires_at) < new Date()) {
-      return { valid: false, display_name: "", expires_at: "" };
+      return fail("invitation_expired", invitation);
     }
 
     // Get user profile for display_name — the invitation stores the
@@ -444,20 +490,31 @@ export class InvitationService extends DomainService<Record<string, unknown>> {
   /**
    * Send an OTP code to the invitation's email address (PUBLIC endpoint).
    */
-  async sendOtp(token: string): Promise<OtpSendResult> {
+  async sendOtp(token: string, requestCtx?: AuthRequestContext): Promise<OtpSendResult> {
     const tokenHash = this.hashToken(token);
     const invitation = await this.findInvitationByTokenHash(tokenHash);
 
+    const fail = (reason: string, inv: UserInvitationEntity | null) =>
+      this.failUniform({
+        event_type: "welcome_otp_send_failed",
+        failure_reason: reason,
+        invitation: inv,
+        request_ctx: requestCtx,
+        internal_code: "WELCOME_OTP_SEND_FAILED",
+        detail: "The verification code could not be sent",
+        instance: "/api/v1/auth/welcome/send-otp",
+      });
+
     if (!invitation) {
-      return { sent: false };
+      return fail("token_not_found", null);
     }
 
     if (invitation.status === "COMPLETED" || invitation.status === "REVOKED") {
-      return { sent: false };
+      return fail(invitation.status === "COMPLETED" ? "invitation_completed" : "invitation_revoked", invitation);
     }
 
     if (new Date(invitation.expires_at) < new Date()) {
-      return { sent: false };
+      return fail("invitation_expired", invitation);
     }
 
     // Generate OTP
@@ -491,30 +548,41 @@ export class InvitationService extends DomainService<Record<string, unknown>> {
   /**
    * Verify an OTP code (PUBLIC endpoint).
    */
-  async verifyOtp(token: string, otpCode: string): Promise<OtpVerifyResult> {
+  async verifyOtp(token: string, otpCode: string, requestCtx?: AuthRequestContext): Promise<OtpVerifyResult> {
     const tokenHash = this.hashToken(token);
     const invitation = await this.findInvitationByTokenHash(tokenHash);
 
+    const fail = (reason: string, inv: UserInvitationEntity | null) =>
+      this.failUniform({
+        event_type: "welcome_otp_verify_failed",
+        failure_reason: reason,
+        invitation: inv,
+        request_ctx: requestCtx,
+        internal_code: "WELCOME_OTP_VERIFICATION_FAILED",
+        detail: "The verification code could not be verified",
+        instance: "/api/v1/auth/welcome/verify-otp",
+      });
+
     if (!invitation) {
-      return { verified: false };
+      return fail("token_not_found", null);
     }
 
     if (invitation.status === "COMPLETED" || invitation.status === "REVOKED") {
-      return { verified: false };
+      return fail(invitation.status === "COMPLETED" ? "invitation_completed" : "invitation_revoked", invitation);
     }
 
     if (!invitation.otp_hash || !invitation.otp_expires_at) {
-      return { verified: false };
+      return fail("otp_not_sent", invitation);
     }
 
     // Check OTP expiry
     if (new Date(invitation.otp_expires_at) < new Date()) {
-      return { verified: false };
+      return fail("otp_expired", invitation);
     }
 
     // Check max attempts
     if (invitation.otp_attempts >= OTP_MAX_ATTEMPTS) {
-      return { verified: false };
+      return fail("otp_max_attempts", invitation);
     }
 
     // Verify OTP hash
@@ -524,7 +592,7 @@ export class InvitationService extends DomainService<Record<string, unknown>> {
       await runAsSystem(() =>
         this.incrementInvitationOtpAttempts(invitation.uuid),
       );
-      return { verified: false };
+      return fail("otp_mismatch", invitation);
     }
 
     // OTP verified — mark it
@@ -543,56 +611,56 @@ export class InvitationService extends DomainService<Record<string, unknown>> {
     token: string,
     otpCode: string,
     newPassword: string,
+    requestCtx?: AuthRequestContext,
   ): Promise<CompleteResult> {
     const tokenHash = this.hashToken(token);
     const invitation = await this.findInvitationByTokenHash(tokenHash);
 
+    const fail = (reason: string, inv: UserInvitationEntity | null) =>
+      this.failUniform({
+        event_type: "welcome_complete_failed",
+        failure_reason: reason,
+        invitation: inv,
+        request_ctx: requestCtx,
+        internal_code: "WELCOME_COMPLETION_FAILED",
+        detail: "The setup could not be completed",
+        instance: "/api/v1/auth/welcome/complete",
+      });
+
     if (!invitation) {
-      throw new ValidationError("Invalid or expired invitation token");
+      return fail("token_not_found", null);
     }
 
     if (invitation.status === "COMPLETED") {
-      throw new ValidationError("This invitation has already been used", {
-        internal_code: "INVITATION_ALREADY_COMPLETED",
-      });
+      return fail("invitation_completed", invitation);
     }
 
     if (invitation.status === "REVOKED") {
-      throw new ValidationError("This invitation has been revoked", {
-        internal_code: "INVITATION_REVOKED",
-      });
+      return fail("invitation_revoked", invitation);
     }
 
     if (new Date(invitation.expires_at) < new Date()) {
-      throw new ValidationError("This invitation has expired", {
-        internal_code: "INVITATION_EXPIRED",
-      });
+      return fail("invitation_expired", invitation);
     }
 
     // Verify OTP
     if (!invitation.otp_verified_at) {
-      throw new ValidationError("OTP verification required before setting password", {
-        internal_code: "OTP_NOT_VERIFIED",
-      });
+      return fail("otp_not_verified", invitation);
     }
 
     // Verify OTP code matches (additional check — the FE should only call this
     // after verifyOtp returned true, but we verify again for security)
     if (!invitation.otp_hash || !invitation.otp_expires_at) {
-      throw new ValidationError("OTP not sent");
+      return fail("otp_not_sent", invitation);
     }
 
     if (new Date(invitation.otp_expires_at) < new Date()) {
-      throw new ValidationError("OTP has expired", {
-        internal_code: "OTP_EXPIRED",
-      });
+      return fail("otp_expired", invitation);
     }
 
     const providedHash = this.hashOtp(otpCode);
     if (providedHash !== invitation.otp_hash) {
-      throw new ValidationError("Invalid OTP code", {
-        internal_code: "OTP_INVALID",
-      });
+      return fail("otp_mismatch", invitation);
     }
 
     // Get user profile
