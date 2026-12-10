@@ -29,6 +29,7 @@ import "dotenv/config";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomBytes, createHash, randomUUID } from "node:crypto";
 import { Pool } from "pg";
+import { extJsonStringify } from "@primebrick/sdk";
 import { acquireLiveStackLock, releaseLiveStackLock } from "./live-stack-lock.js";
 
 const BASE_URL = "http://localhost:3001";
@@ -240,7 +241,7 @@ describe("row 16 — oauth token success-path live proof", () => {
     }
     expect(specClient).toBeTruthy();
 
-    // ─── leg 1: MCP client hits BE authorize with consent pre-approved ──────
+    // ─── leg 1: fresh authorize → consent transaction, authenticated approval ─
     const authorizeUrl =
       `${BASE_URL}/mcp/oauth/authorize?` +
       new URLSearchParams({
@@ -249,21 +250,62 @@ describe("row 16 — oauth token success-path live proof", () => {
         response_type: "code",
         state: "r16-state",
         scope: "openid profile email",
-        consent_approved: "true",
+        consent_approved: "true", // ignored as proof — the server-side POST below is the real consent act
         code_challenge: pkceChallenge,
         code_challenge_method: "S256",
       }).toString();
     const leg1 = await manualFetch(authorizeUrl);
     expect([302, 303]).toContain(leg1.status);
-    const casdoorAuthorize = locationOf(leg1);
-    expect(casdoorAuthorize).toContain("/login/oauth/authorize");
+    const consentLocation = locationOf(leg1);
+    expect(consentLocation).toContain("/mcp/consent");
+    const transactionId = new URL(consentLocation).searchParams.get("transaction_id");
+    expect(transactionId).toBeTruthy();
 
-    // ─── leg 2: the REAL user-path credential check — POST /api/login with ──
+    // The real end-user consent act is the authenticated BE POST. Log in as
+    // the ephemeral probe user through the real BE login endpoint and reuse
+    // the cookies it sets.
+    const loginBe = await manualFetch(`${BASE_URL}/api/v1/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: extJsonStringify({ username: PROBE_USERNAME, password: PROBE_PASSWORD }),
+    });
+    expect(loginBe.status).toBe(200);
+    const setCookies = loginBe.headers.getSetCookie();
+    const cookiePairs = new Map<string, string>();
+    for (const cookie of setCookies) {
+      const pair = cookie.split(";")[0];
+      const eq = pair.indexOf("=");
+      if (eq > 0) cookiePairs.set(pair.slice(0, eq), pair.slice(eq + 1));
+    }
+    const cookieHeader = [...cookiePairs].map(([name, value]) => `${name}=${value}`).join("; ");
+    expect(cookieHeader).toContain("access_token=");
+
+    const consent = await manualFetch(`${BASE_URL}/api/v1/auth/mcp-oauth-consent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", cookie: cookieHeader },
+      body: extJsonStringify({ transaction_id: transactionId, decision: "approve" }),
+    });
+    if (consent.status !== 200) console.warn(`[r16-diag] consent rejected: ${consent.status} ${(await consent.text()).slice(0, 400)}`);
+    expect(consent.status).toBe(200);
+
+    // ─── leg 2: continuation uses only transaction_id; the upstream Casdoor
+    // state is a server-side secret extracted from the real authorize URL.
+    const continuation = await manualFetch(
+      `${BASE_URL}/mcp/oauth/authorize?` + new URLSearchParams({ transaction_id: transactionId! }).toString(),
+    );
+    expect([302, 303]).toContain(continuation.status);
+    const casdoorAuthorize = locationOf(continuation);
+    expect(casdoorAuthorize).toContain("/login/oauth/authorize");
+    const casdoorAuthorizeUrl = new URL(casdoorAuthorize);
+    const casdoorState = casdoorAuthorizeUrl.searchParams.get("state");
+    expect(casdoorState).toBeTruthy();
+    expect(casdoorState).not.toContain("client_redirect_uri");
+    expect(casdoorAuthorizeUrl.searchParams.get("code_challenge")).toBe(pkceChallenge);
+    expect(casdoorAuthorizeUrl.searchParams.get("code_challenge_method")).toBe("S256");
+
+    // ─── leg 3: the REAL user-path credential check — POST /api/login with
     // type:"code" plus the OAuth context as query params. This is exactly what
-    // the Casdoor SPA does after the user submits the login form (evidence:
-    // casdoor controllers/auth.go HandleLoggedIn — responseType.Code branch):
-    // the response `data` IS the authorization code. No browser needed —
-    // the HTML shell around this XHR is Casdoor-internal, not our code.
+    // the Casdoor SPA does after the user submits the login form.
     const beCallbackUrl = `${BASE_URL}/mcp/oauth/callback`;
     const oidcClientId = (
       await pool.query(`SELECT value FROM system.config_entries WHERE key = 'oidc_client_id'`)
@@ -275,7 +317,7 @@ describe("row 16 — oauth token success-path live proof", () => {
     loginUrl.searchParams.set("redirectUri", beCallbackUrl);
     loginUrl.searchParams.set("responseType", "code");
     loginUrl.searchParams.set("scope", "openid profile email");
-    loginUrl.searchParams.set("state", "r16-casdoor-state");
+    loginUrl.searchParams.set("state", casdoorState!);
     loginUrl.searchParams.set("code_challenge", pkceChallenge);
     loginUrl.searchParams.set("code_challenge_method", "S256");
     const loginRes = await fetch(loginUrl.toString(), {
@@ -299,18 +341,11 @@ describe("row 16 — oauth token success-path live proof", () => {
     expect(typeof code).toBe("string");
     expect(code.length).toBeGreaterThan(10);
 
-    // ─── leg 3: BE callback with the REAL code — the state payload carries ──
-    // the client redirect target exactly like the BE authorize leg builds it.
-    const statePayload = Buffer.from(
-      JSON.stringify({
-        client_state: "r16-state",
-        client_redirect_uri: CLIENT_REDIRECT,
-        mcp_client_id: specClient!.client_id,
-      }),
-    ).toString("base64url");
+    // ─── leg 4: BE callback accepts only the server-issued Casdoor state and
+    // redirects the real code to the registered client redirect URI.
     const leg3 = await manualFetch(
       `${BASE_URL}/mcp/oauth/callback?` +
-        new URLSearchParams({ code, state: statePayload }).toString(),
+        new URLSearchParams({ code, state: casdoorState! }).toString(),
     );
     expect([302, 303]).toContain(leg3.status);
     const clientRedirect = locationOf(leg3);

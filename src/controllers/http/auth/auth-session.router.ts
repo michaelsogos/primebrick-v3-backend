@@ -40,6 +40,10 @@ import { UserProfileEntity } from "../../../modules/auth/user_profile_entity.js"
 import { etagMiddleware } from "../../../http/etag-middleware.js";
 import type { CacheEntry } from "@primebrick/sdk";
 import type { UserPreferencesMap } from "../../../modules/auth/services/user-preferences.service.js";
+import {
+  approveOauthTransaction,
+  denyOauthTransaction,
+} from "../../../modules/mcp/oauth/oauth-transaction.service.js";
 
 
 
@@ -52,6 +56,13 @@ const ChangeMyPasswordSchema = makeChangeOwnPasswordSchema(DEFAULT_PASSWORD_POLI
  * (`null` is a legitimate preference value; absent `value` is a 400).
  */
 const PreferenceSetSchema = z.object({ value: z.unknown() }).strict();
+
+const McpOauthConsentSchema = z
+  .object({
+    transaction_id: z.string().min(32).max(128),
+    decision: z.enum(["approve", "deny"]),
+  })
+  .strict();
 
 /** Preference key — snake_case family name, bounded by the entity column. */
 const PreferenceKeySchema = z
@@ -216,7 +227,63 @@ export function authSessionRouter() {
     res.json({ success: true });
   });
 
+  const submitMcpOauthConsent: RequestHandler = asyncHandler(async (req, res) => {
+    const userId = requireUserId(req);
+    const body = req.body as z.infer<typeof McpOauthConsentSchema>;
+    const identity = {
+      user_uuid: userId,
+      idp_code: req.user?.idp_code,
+      idp_username: req.user?.idp_username ?? undefined,
+    };
+
+    try {
+      if (body.decision === "approve") {
+        const tx = await approveOauthTransaction(body.transaction_id, identity);
+        if (!tx) {
+          throw new ValidationError("Invalid, expired, or already-used OAuth transaction", {
+            internal_code: "MCP_OAUTH_TRANSACTION_INVALID",
+          });
+        }
+        res.json({ success: true, decision: "approved", transaction_id: tx.transaction_id });
+        return;
+      }
+
+      const tx = await denyOauthTransaction(body.transaction_id);
+      if (!tx) {
+        throw new ValidationError("Invalid, expired, or already-used OAuth transaction", {
+          internal_code: "MCP_OAUTH_TRANSACTION_INVALID",
+        });
+      }
+      const redirectParams = new URLSearchParams({
+        error: "access_denied",
+        error_description: "The user denied the authorization request",
+        ...(tx.client_state ? { state: tx.client_state } : {}),
+      });
+      res.json({
+        success: true,
+        decision: "denied",
+        redirect_uri: `${tx.client_redirect_uri}?${redirectParams.toString()}`,
+      });
+    } catch (err) {
+      if (err instanceof ApiError) throw err;
+      throw new ApiError(
+        "/errors/mcp-oauth-consent-unavailable",
+        "OAuth consent unavailable",
+        503,
+        err instanceof Error ? err.message : "OAuth transaction store unavailable",
+        { internal_code: "MCP_OAUTH_TRANSACTION_STORE_UNAVAILABLE" },
+      );
+    }
+  });
+
   registerRoutes(router, [
+    {
+      method: "post",
+      path: "/api/v1/auth/mcp-oauth-consent",
+      permission: rbacHandler([Permission.AUTHENTICATED_USER]),
+      middlewares: [validateBody(McpOauthConsentSchema)],
+      handler: submitMcpOauthConsent,
+    },
     {
       method: "patch",
       path: "/api/v1/auth/me",

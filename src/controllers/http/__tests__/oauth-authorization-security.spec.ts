@@ -234,6 +234,7 @@ async function exchangeAuthorizationCode(
     client_id: client.client_id,
     client_secret: client.client_secret,
     code,
+    redirect_uri: ATTACKER_REDIRECT,
   });
   if (verifier) form.set("code_verifier", verifier);
   const res = await manualFetch(`${BASE_URL}/mcp/oauth/token`, {
@@ -367,6 +368,17 @@ describe("oauth authorization security — attacker-crafted state and PKCE", () 
     expect([302, 303]).toContain(res.status);
     expect(location ?? "").toContain("/mcp/consent");
     expect(location ?? "").not.toContain("/login/oauth/authorize");
+
+    // Approval is an authenticated server-side act. The transaction id alone
+    // is not a bearer capability for an anonymous caller.
+    const transactionId = new URL(location!).searchParams.get("transaction_id");
+    expect(transactionId).toBeTruthy();
+    const anonymousConsent = await manualFetch(`${BASE_URL}/api/v1/auth/mcp-oauth-consent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: extJsonStringify({ transaction_id: transactionId, decision: "approve" }),
+    });
+    expect([401, 403]).toContain(anonymousConsent.status);
   });
 
   it("closes the attacker-crafted state chain: no attacker redirect and no victim token", async () => {

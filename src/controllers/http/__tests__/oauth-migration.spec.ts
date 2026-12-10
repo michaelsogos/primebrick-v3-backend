@@ -68,6 +68,14 @@ let specClient: { client_id: string; client_secret: string } | null = null;
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
 const b64urlJson = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const SECURITY_AMENDED_PROBES = new Set([
+  "authorize_consent_redirect",
+  "authorize_casdoor_redirect",
+  "callback_missing",
+  "callback_bad_state",
+  "callback_valid",
+  "callback_error",
+]);
 const CALLBACK_STATE = b64urlJson({
   client_state: "cs",
   client_redirect_uri: "https://client.example/cb",
@@ -302,6 +310,11 @@ describe.skipIf(CAPTURE)("contract 1 — behavior-preserving golden comparison",
         return;
       }
 
+      // Deliberate security amendment (TIC B/row 19): these probes pinned the
+      // vulnerable pre-fix transaction model. They are asserted explicitly in
+      // contract 9 instead of against the insecure golden bytes.
+      if (SECURITY_AMENDED_PROBES.has(p.key)) return;
+
       expect(live.status).toBe(golden.status);
       // 3xx redirect bodies are NOT byte-compared: express's res.redirect body
       // varies with the caller's Accept header even pre-migration (text/plain
@@ -433,6 +446,42 @@ describe.skipIf(CAPTURE)("contract 7 — no-shadowing static assertions", () => 
     expect(src.includes('match: "/mcp/oauth/authorize"')).toBe(false);
     expect(src.includes('match: "/mcp/oauth/callback"')).toBe(false);
     expect(src.includes('match: "/mcp/oauth/token"')).toBe(false);
+  });
+});
+
+// ─── Contract 9 — deliberate transactional-security amendments ─────────────
+
+describe.skipIf(CAPTURE)("contract 9 — transactional-security amendments", () => {
+  const validChallenge = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ"; // 43 chars, RFC7636 alphabet
+
+  it("fresh authorize always enters server-side consent, even with consent_approved=true", async () => {
+    if (!serverReachable || !specClient) return;
+    for (const extra of ["", "&consent_approved=true"]) {
+      const res = await fetch(
+        `${BASE_URL}/mcp/oauth/authorize?response_type=code&client_id=${specClient.client_id}&redirect_uri=${encodeURIComponent(CLIENT_REDIRECT)}&state=st1&code_challenge=${validChallenge}&code_challenge_method=S256${extra}`,
+        { redirect: "manual", signal: AbortSignal.timeout(15_000) },
+      );
+      expect([302, 303]).toContain(res.status);
+      const location = res.headers.get("location") ?? "";
+      expect(location).toContain("/mcp/consent");
+      expect(location).not.toContain("/login/oauth/authorize");
+      const url = new URL(location);
+      expect(url.searchParams.get("transaction_id")).toBeTruthy();
+      expect(url.searchParams.get("redirect_uri")).toBeNull();
+      expect(url.searchParams.get("code_challenge")).toBeNull();
+    }
+  });
+
+  it("foreign or malformed callback state is rejected without redirecting", async () => {
+    if (!serverReachable) return;
+    for (const key of ["callback_missing", "callback_bad_state", "callback_valid", "callback_error"]) {
+      const probe = probes().find((p) => p.key === key)!;
+      const live = await runProbe(probe);
+      expect(live.status).toBeGreaterThanOrEqual(400);
+      expect(live.status).toBeLessThan(500);
+      expect(live.location).toBeNull();
+      expect(live.body).toContain('"error":"invalid_request"');
+    }
   });
 });
 

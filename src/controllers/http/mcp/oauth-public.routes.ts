@@ -43,6 +43,15 @@ import {
 import { sendJson } from "../../../http/sdk-route-adapter.js";
 import { OAuthClientService, type OAuthClient } from "../../../modules/mcp/oauth/oauth-client.service.js";
 import { getConfigEntriesService } from "../../../modules/auth/services/config-entries.service.js";
+import {
+  bindAuthorizationCode,
+  consumeTransactionByCasdoorState,
+  consumeTransactionByCode,
+  createOauthTransaction,
+  getOauthTransaction,
+  sha256Base64Url,
+  type McpOauthTransaction,
+} from "../../../modules/mcp/oauth/oauth-transaction.service.js";
 
 /**
  * Raw-request variant of the legacy express `getPublicBaseUrl` — same
@@ -119,6 +128,17 @@ async function getFeBaseUrl(): Promise<string> {
     throw new Error("[mcp] frontend_url is missing in config_entries table");
   }
   return row.value.replace(/\/$/, "");
+}
+
+/** Re-throw OAuthError as-is; wrap anything else in the legacy catch-all shape. */
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    return extJsonParse<Record<string, unknown>>(Buffer.from(parts[1], "base64url").toString("utf-8"));
+  } catch {
+    return null;
+  }
 }
 
 /** Re-throw OAuthError as-is; wrap anything else in the legacy catch-all shape. */
@@ -241,10 +261,35 @@ export const oauthPublicRoutes: RpcRoute[] = [
 
         const casdoorTokenUrl = `${cfg.idp_endpoint}/api/login/oauth/access_token`;
         const formData = new URLSearchParams();
+        let authorizationTx: McpOauthTransaction | null = null;
 
         if (params.grant_type === "authorization_code") {
           if (!params.code) {
             throw new OAuthError("invalid_request", "code is required for authorization_code grant", 400);
+          }
+          if (!params.redirect_uri) {
+            throw new OAuthError("invalid_request", "redirect_uri is required for authorization_code grant", 400);
+          }
+          if (!params.code_verifier) {
+            throw new OAuthError("invalid_request", "code_verifier is required for authorization_code grant", 400);
+          }
+          authorizationTx = await consumeTransactionByCode(params.code).catch((err) => {
+            throw new OAuthError("server_error", err instanceof Error ? err.message : "OAuth transaction store unavailable", 500);
+          });
+          if (!authorizationTx) {
+            throw new OAuthError("invalid_grant", "Invalid, expired, or already-used authorization code", 400);
+          }
+          if (authorizationTx.mcp_client_id !== clientId) {
+            throw new OAuthError("invalid_grant", "Authorization code was not issued to this client", 400);
+          }
+          if (params.redirect_uri !== authorizationTx.client_redirect_uri) {
+            throw new OAuthError("invalid_grant", "redirect_uri does not match the authorization transaction", 400);
+          }
+          if (sha256Base64Url(params.code_verifier) !== authorizationTx.code_challenge) {
+            throw new OAuthError("invalid_grant", "Invalid code_verifier", 400);
+          }
+          if (authorizationTx.consent_status !== "approved") {
+            throw new OAuthError("invalid_grant", "Authorization transaction is not approved", 400);
           }
           formData.append("grant_type", "authorization_code");
           formData.append("client_id", casdoorClientId);
@@ -252,9 +297,7 @@ export const oauthPublicRoutes: RpcRoute[] = [
           formData.append("code", params.code);
           const baseUrl = publicBaseUrl(req);
           formData.append("redirect_uri", `${baseUrl}/mcp/oauth/callback`);
-          if (params.code_verifier) {
-            formData.append("code_verifier", params.code_verifier);
-          }
+          formData.append("code_verifier", params.code_verifier);
         } else if (params.grant_type === "refresh_token") {
           if (!params.refresh_token) {
             throw new OAuthError("invalid_request", "refresh_token is required for refresh_token grant", 400);
@@ -289,6 +332,13 @@ export const oauthPublicRoutes: RpcRoute[] = [
               error_description: casdoorData.error_description ?? casdoorData.message ?? "Token exchange failed",
             },
           };
+        }
+
+        if (authorizationTx?.consent_idp_code && typeof casdoorData.access_token === "string") {
+          const tokenPayload = decodeJwtPayload(casdoorData.access_token);
+          if (!tokenPayload?.sub || tokenPayload.sub !== authorizationTx.consent_idp_code) {
+            throw new OAuthError("invalid_grant", "Authenticated subject does not match the consent subject", 400);
+          }
         }
 
         return {
@@ -393,6 +443,33 @@ export const oauthPublicRoutes: RpcRoute[] = [
     },
     handler: async ({ query, req }) => {
       try {
+        const transactionId = query.get("transaction_id");
+        const cfg = await getAuthConfig();
+        if (!cfg.idp_endpoint) throw new OAuthError("server_error", "Casdoor endpoint not configured", 500);
+        const casdoorClientId = cfg.oidc.client_id;
+        if (!casdoorClientId) throw new OAuthError("server_error", "OIDC client_id not configured", 500);
+        const casdoorAuthorizeUrl = `${cfg.idp_endpoint}/login/oauth/authorize`;
+        const baseUrl = publicBaseUrl(req);
+        const beCallbackUrl = `${baseUrl}/mcp/oauth/callback`;
+
+        if (transactionId) {
+          const tx = await getOauthTransaction(transactionId).catch((err) => {
+            throw new OAuthError("server_error", err instanceof Error ? err.message : "OAuth transaction store unavailable", 500);
+          });
+          if (!tx) throw new OAuthError("invalid_request", "Invalid or expired transaction_id", 400);
+          if (tx.consent_status !== "approved") throw new OAuthError("invalid_request", "OAuth transaction is not approved", 400);
+          const casdoorParams = new URLSearchParams({
+            client_id: casdoorClientId,
+            response_type: "code",
+            redirect_uri: beCallbackUrl,
+            scope: tx.scope,
+            state: tx.casdoor_state,
+            code_challenge: tx.code_challenge,
+            code_challenge_method: "S256",
+          });
+          return { _control: "redirect", url: `${casdoorAuthorizeUrl}?${casdoorParams.toString()}` };
+        }
+
         const clientIdParam = query.get("client_id");
         const redirectUri = query.get("redirect_uri");
         const responseType = query.get("response_type");
@@ -400,82 +477,38 @@ export const oauthPublicRoutes: RpcRoute[] = [
         const scopeParam = query.get("scope");
         const codeChallenge = query.get("code_challenge");
         const codeChallengeMethod = query.get("code_challenge_method");
-        const consentApproved = query.get("consent_approved");
 
-        if (!clientIdParam) {
-          throw new OAuthError("invalid_request", "client_id is required", 400);
-        }
-        if (!redirectUri) {
-          throw new OAuthError("invalid_request", "redirect_uri is required", 400);
-        }
-        if (responseType !== "code") {
-          throw new OAuthError("unsupported_response_type", "Only response_type=code is supported", 400);
-        }
-
+        if (!clientIdParam) throw new OAuthError("invalid_request", "client_id is required", 400);
+        if (!redirectUri) throw new OAuthError("invalid_request", "redirect_uri is required", 400);
+        if (responseType !== "code") throw new OAuthError("unsupported_response_type", "Only response_type=code is supported", 400);
         const client = await oauthService.findByClientId(clientIdParam);
-        if (!client) {
-          throw new OAuthError("invalid_client", "Unknown client_id", 400);
-        }
-
+        if (!client) throw new OAuthError("invalid_client", "Unknown client_id", 400);
         if (!client.redirect_uris.includes(redirectUri)) {
           throw new OAuthError("invalid_request", "redirect_uri does not match a registered URI", 400);
         }
 
-        // ─── Phase 3: Consent screen ──────────────────────────────────────
-        if (consentApproved !== "true") {
-          const feBaseUrl = await getFeBaseUrl();
-          const consentParams = new URLSearchParams({
-            client_id: clientIdParam,
-            redirect_uri: redirectUri,
-            response_type: responseType,
-            mcp_client_name: client.client_name ?? clientIdParam,
-            scope: scopeParam ?? "mcp:tools",
-          });
-          if (stateParam) {
-            consentParams.set("state", stateParam);
-          }
-          if (codeChallenge) {
-            consentParams.set("code_challenge", codeChallenge);
-            consentParams.set("code_challenge_method", codeChallengeMethod ?? "S256");
-          }
-          return { _control: "redirect", url: `${feBaseUrl}/mcp/consent?${consentParams.toString()}` };
+        if (!codeChallenge || !/^[A-Za-z0-9_-]{43,128}$/.test(codeChallenge)) {
+          throw new OAuthError("invalid_request", "code_challenge is required and must be a valid PKCE challenge", 400);
         }
+        if (codeChallengeMethod !== "S256") throw new OAuthError("invalid_request", "code_challenge_method must be S256", 400);
 
-        // ─── Consent approved → proceed to Casdoor ────────────────────────
-        const cfg = await getAuthConfig();
-        if (!cfg.idp_endpoint) {
-          throw new OAuthError("server_error", "Casdoor endpoint not configured", 500);
-        }
-
-        const casdoorClientId = cfg.oidc.client_id;
-        if (!casdoorClientId) {
-          throw new OAuthError("server_error", "OIDC client_id not configured", 500);
-        }
-
-        const casdoorAuthorizeUrl = `${cfg.idp_endpoint}/login/oauth/authorize`;
-        const baseUrl = publicBaseUrl(req);
-        const beCallbackUrl = `${baseUrl}/mcp/oauth/callback`;
-
-        const casdoorParams = new URLSearchParams({
-          client_id: casdoorClientId,
-          response_type: "code",
-          redirect_uri: beCallbackUrl,
-          scope: scopeParam ?? "openid profile email",
-        });
-
-        const statePayload = extJsonStringify({
-          client_state: stateParam ?? "",
-          client_redirect_uri: redirectUri,
+        const tx = await createOauthTransaction({
           mcp_client_id: clientIdParam,
+          client_redirect_uri: redirectUri,
+          client_state: stateParam ?? "",
+          scope: scopeParam ?? "openid profile email",
+          code_challenge: codeChallenge,
+        }).catch((err) => {
+          throw new OAuthError("server_error", err instanceof Error ? err.message : "OAuth transaction store unavailable", 500);
         });
-        casdoorParams.set("state", Buffer.from(statePayload).toString("base64url"));
 
-        if (codeChallenge) {
-          casdoorParams.set("code_challenge", codeChallenge);
-          casdoorParams.set("code_challenge_method", codeChallengeMethod ?? "S256");
-        }
-
-        return { _control: "redirect", url: `${casdoorAuthorizeUrl}?${casdoorParams.toString()}` };
+        const feBaseUrl = await getFeBaseUrl();
+        const consentParams = new URLSearchParams({
+          transaction_id: tx.transaction_id,
+          mcp_client_name: client.client_name ?? clientIdParam,
+          scope: tx.scope,
+        });
+        return { _control: "redirect", url: `${feBaseUrl}/mcp/consent?${consentParams.toString()}` };
       } catch (err) {
         wrapUnexpected(err, "Authorization failed");
       }
@@ -494,55 +527,28 @@ export const oauthPublicRoutes: RpcRoute[] = [
         const code = query.get("code") ?? undefined;
         const stateEncoded = query.get("state") ?? undefined;
         const error = query.get("error") ?? undefined;
+        if (!stateEncoded) throw new OAuthError("invalid_request", "Missing state parameter from Casdoor callback", 400);
+        const tx = await consumeTransactionByCasdoorState(stateEncoded).catch((err) => {
+          throw new OAuthError("server_error", err instanceof Error ? err.message : "OAuth transaction store unavailable", 500);
+        });
+        if (!tx) throw new OAuthError("invalid_request", "Invalid, expired, or already-used state parameter", 400);
 
         if (error) {
           const errorDescription = query.get("error_description") ?? undefined;
-          let clientRedirectUri = "";
-          if (stateEncoded) {
-            try {
-              const state = extJsonParse<{ client_redirect_uri?: string }>(
-                Buffer.from(stateEncoded, "base64url").toString("utf-8"),
-              );
-              clientRedirectUri = state.client_redirect_uri ?? "";
-            } catch {
-              // ignore
-            }
-          }
           const errorParams = new URLSearchParams({
             error,
             ...(errorDescription ? { error_description: errorDescription } : {}),
+            ...(tx.client_state ? { state: tx.client_state } : {}),
           });
-          if (clientRedirectUri) {
-            return { _control: "redirect", url: `${clientRedirectUri}?${errorParams.toString()}` };
-          }
-          // byte-exact legacy: error_description key is DROPPED when undefined
-          // (extJsonStringify omits undefined like JSON.stringify).
-          return { _control: "response", status: 400, body: { error, error_description: errorDescription } };
+          return { _control: "redirect", url: `${tx.client_redirect_uri}?${errorParams.toString()}` };
         }
-
-        if (!code || !stateEncoded) {
-          throw new OAuthError("invalid_request", "Missing code or state parameter from Casdoor callback", 400);
-        }
-
-        let state: { client_state?: string; client_redirect_uri?: string; mcp_client_id?: string };
-        try {
-          state = extJsonParse<typeof state>(
-            Buffer.from(stateEncoded, "base64url").toString("utf-8"),
-          );
-        } catch {
-          throw new OAuthError("invalid_request", "Invalid state parameter", 400);
-        }
-
-        if (!state.client_redirect_uri) {
-          throw new OAuthError("invalid_request", "Missing client_redirect_uri in state", 400);
-        }
-
-        const clientParams = new URLSearchParams({
-          code,
-          ...(state.client_state ? { state: state.client_state } : {}),
+        if (!code) throw new OAuthError("invalid_request", "Missing code parameter from Casdoor callback", 400);
+        if (tx.consent_status !== "approved") throw new OAuthError("invalid_request", "OAuth transaction is not approved", 400);
+        await bindAuthorizationCode(tx, code).catch((err) => {
+          throw new OAuthError("server_error", err instanceof Error ? err.message : "OAuth transaction store unavailable", 500);
         });
-
-        return { _control: "redirect", url: `${state.client_redirect_uri}?${clientParams.toString()}` };
+        const clientParams = new URLSearchParams({ code, ...(tx.client_state ? { state: tx.client_state } : {}) });
+        return { _control: "redirect", url: `${tx.client_redirect_uri}?${clientParams.toString()}` };
       } catch (err) {
         wrapUnexpected(err, "Callback failed");
       }
