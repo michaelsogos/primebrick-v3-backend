@@ -294,7 +294,10 @@ Security notes:
   email or other PII.
 - The welcome page (FE) sets `Referrer-Policy: no-referrer` and uses a URL
   fragment (`#token=...`) so the token never leaks via Referer or server logs.
-- IP rate limiting for public endpoints is configured at the infra level.
+- Public endpoints are rate limited at the application level by the SDK route
+  factory `traffic` capability — dual-bucket Redis (per-account and per-IP)
+  enforced inside the route chain itself, not at the infra level. See the SDK
+  `rpc-router` dev-guide for the contract.
 
 ### Welcome flow example
 
@@ -348,6 +351,37 @@ DTO for the sidebar organization switcher. It requires only
 
 Users can belong to multiple organizations. Role mappings are scoped per
 organization.
+
+## Why no client-side paste filtering
+
+Client-side paste filtering on login/password forms is **deliberately not
+implemented** — and never will be. This is a closed decision, recorded here so
+the question does not come back. The evidence, gathered against the W3C spec,
+browser automation documentation, and NIST/NCSC guidance:
+
+1. **The naive threat does not even work.** Per the W3C UI Events spec,
+   synthetic dispatched events "will not affect the contents of the document" —
+   a bot pasting via `dispatchEvent` fills nothing, so there is nothing to
+   filter. Bots that do fill fields drive the browser for real (see 2) or skip
+   events entirely (see 3).
+2. **Detection is trivially bypassed.** `isTrusted` cannot be forged by page
+   JavaScript, but browser automation — CDP, Playwright, Selenium — produces
+   genuine `isTrusted: true` events, because the input pipeline is real. Any
+   filter keyed on event trustworthiness is invisible to exactly the attackers
+   it claims to stop.
+3. **Real bots emit no paste events at all.** Credential-stuffing tooling sets
+   the input `.value` directly (zero events) or injects keystrokes. Filtering
+   paste events catches none of them.
+4. **It actively harms the users' best defense.** Blocking paste is an explicit
+   anti-pattern in NIST SP 800-63B and NCSC guidance (and is flagged by
+   Lighthouse audits): it breaks password managers, which are the number-one
+   anti-phishing defense end users have.
+
+The real defense against brute force, credential stuffing, and spraying is
+server-side: the SDK route factory `traffic` capability enforces dual-bucket
+(per-account and per-IP) rate limiting inside the route chain on every public
+credential endpoint — independent of what the client does or does not send.
+See the SDK `rpc-router` dev-guide for the contract.
 
 ## Error responses
 
