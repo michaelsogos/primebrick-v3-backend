@@ -107,6 +107,20 @@ Redis is mandatory security state for this flow. If the transaction store
 is unavailable the flow fails closed; there is no stateless or in-memory
 fallback.
 
+### End-user login experience (verified 2026-12-10 on the live stack)
+
+The consent screen is a Primebrick page: if the browser has no BE session, an
+embedded login form appears inside the consent page first. After the user
+approves, the browser continues to Casdoor, where a **second login** is
+required unless a Casdoor SSO session cookie is already alive in that browser.
+The two sessions are independent by design (BE session cookie vs Casdoor SSO
+cookie) — the double login on first consent is the expected UX, not a bug.
+Once the Casdoor login completes, the browser lands on the client
+`redirect_uri` with `code` and the client original `state` unchanged. A
+forged or expired `transaction_id` never leaves the consent page: approval
+fails server-side with `MCP_OAUTH_TRANSACTION_INVALID` and no Casdoor redirect
+happens.
+
 ## Discovery
 
 `tools/openapi-discovery` lets MCP clients introspect available API
