@@ -1,7 +1,7 @@
 {
   "version": 1,
   "key_id": "devin-agent",
-  "issued_at": "2026-12-11T12:04:22.416Z",
+  "issued_at": "2026-12-11T17:28:33.679Z",
   "patches": {
     "00000000000000_init_database": "e7021d5473d69bc024ff2d2ef205215fce2f4f1eca48042ab2acb5bc295b2819",
     "00000000000001_seed_translations_en_gb": "7573061d7dee10bb8a2eb89df0e7fdf0e415368ebad9159d60f06801af1be4c6",
@@ -112,7 +112,9 @@
     "20270102140000_i18n_global_settings_it_copy": "4928c1aab6d6478ba80b4200146500c529e646c257b284453dcb3c609a716318",
     "20270102170000_i18n_entity_nav_label_construction": "d88d849c0cb7e93b089a77f5ee45b7eae03412dd633a7a49a30cae419657b9bf",
     "20270102180000_i18n_list_prefix_elenco": "3e2f0e39aeb30163c242d5e0d532621eeb3d4caca22c1b237fec79669796f48c",
-    "20270103090000_security_rate_limit_config": "c1aa98537fc9124eb07d6c16c146a8c39791addc09f38612a725234f5400b8c5"
+    "20270103090000_security_rate_limit_config": "c1aa98537fc9124eb07d6c16c146a8c39791addc09f38612a725234f5400b8c5",
+    "20270103100000_i18n_licensing_service_state": "94ba85cb09e435292ed372a19dd94373b845efc4c843558343c128f6984c10f7",
+    "20270103110000_i18n_licensing_state_label": "7997cb84869f7bac0ac0eb5ba43c2791a4c58eff885e568d49bfb5b872478d8b"
   },
-  "signature": "BZyZu+GZY/sScTgRrcCU0rBOhf4yVDD6FoNstI/H6wlFkyyF4g4fBLVVO2pGR0yAcTv/n5s5r4zJ9v0Yc7x1DQ=="
+  "signature": "1Rr1Vxkkc91xvXgWsOYHfV0L2FZ53wjt+4HbHmc+jlQs/x5SWzBMCuC1CgMxnNb9SG9/bS/bIGWK5b63kyhUBQ=="
 }
