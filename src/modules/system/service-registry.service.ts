@@ -10,7 +10,7 @@
  */
 
 import { Project, field, Filter, type DalNow } from "@primebrick/dal-pg";
-import { extJsonStringify } from "@primebrick/sdk";
+import { extJsonStringify, type LicensingSummary } from "@primebrick/sdk";
 
 import {getDal} from "../../db/dal-gateway.js";
 import { ServiceRegistryEntity } from "./service_registry_entity.js";
@@ -29,6 +29,10 @@ export interface ServiceRegistryEntry {
   pkg_name?: string;
   capabilities?: string[];
   schemas?: string[];
+  /** Licensing self-declaration summary (sdk `LicensingSummary` shape,
+   *  snake_case) refreshed at every service.register; null when the
+   *  artifact carries no readable licensing manifest. */
+  licensing?: LicensingSummary | null;
   is_behind_scaler: boolean;
   status: string;
   last_health_check_at?: Date;
@@ -65,6 +69,7 @@ const FULL_PROJECTION = [
   Project.field(field(ServiceRegistryEntity, "service_version" as any)),
   Project.field(field(ServiceRegistryEntity, "pkg_name" as any)),
   Project.field(field(ServiceRegistryEntity, "capabilities" as any)),
+  Project.field(field(ServiceRegistryEntity, "licensing" as any)),
   Project.field(field(ServiceRegistryEntity, "schemas" as any)),
   Project.field(field(ServiceRegistryEntity, "is_behind_scaler" as any)),
   Project.field(field(ServiceRegistryEntity, "status" as any)),

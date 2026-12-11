@@ -432,6 +432,10 @@ export class ServiceLifecycleSubscriber {
       pkg_name: payload.pkg_name,
       capabilities: payload.capabilities ?? [],
       schemas: payload.schemas ?? [],
+      // Licensing self-declaration — same refresh-at-every-register
+      // precedent as capabilities. Absent payload key persists null: the
+      // row always reflects the latest artifact, never a stale summary.
+      licensing: payload.licensing ?? null,
       name: payload.name,
       description: payload.description,
       author: payload.author,
