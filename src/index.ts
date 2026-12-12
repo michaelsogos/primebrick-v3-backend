@@ -43,10 +43,10 @@ import { authCredentialedRoutes } from "./controllers/http/auth/auth-credentiale
 import { oauthPublicRoutes } from "./controllers/http/mcp/oauth-public.routes.js";
 import { refreshSecurityRateLimitConfig, getSecurityRateLimitShared } from "./modules/auth/security-rate-limit-config.js";
 import { readBackendVersion } from "./modules/system/health.service.js";
-import { shutdownTelemetry, flushLogsSync, mountPartitionMaintenanceJob, mountSequenceReviveJob, entityEventPayloadSchema } from "@primebrick/sdk";
-import { makePartitionMaintenanceJob, makeSequenceReviveJob, entityApiName, getEntityPersistenceMeta } from "@primebrick/dal-pg";
+import { shutdownTelemetry, flushLogsSync, mountPartitionMaintenanceJob, mountSequenceReviveJob } from "@primebrick/sdk";
+import { makePartitionMaintenanceJob, makeSequenceReviveJob } from "@primebrick/dal-pg";
 import { ENTITY_REGISTRY } from "./domain/entities/registry.js";
-import { servedEntityDecl } from "./db/entity-name-registry.js";
+import { apiEndpointEntities, apiEventEmissions } from "./modules/system/api-event-emissions.js";
 import { enforceRouteGate, type RouteGateOptOut } from "./http/route-gate.js";
 
 // Route-gate opt-out registry — the visible census of non-factory surface.
@@ -393,38 +393,6 @@ async function enrollBackendIdentity(): Promise<void> {
 }
 
 /**
- * `endpoints.events.emits` + `endpoints.entities` for the api row — the
- * SAME declaration shape `createMicroservice` auto-derives for US
- * services from `entityDecls`. The BE owns no `entityDecls` (routers are
- * hand-composed), so the census derives from `ENTITY_REGISTRY` — every
- * governed `dal.entityService` write emits `events.api.<entity>.<uuid>`
- * on these classes regardless of HTTP serving, so declaring only routed
- * entities would understate what the stream actually carries. Served
- * entities contribute their meta (typed payload_schema + entity label);
- * the rest declare the generic contract — honest, never silent.
- */
-function apiEventEmissions() {
-  const emits = [];
-  for (const cls of ENTITY_REGISTRY) {
-    const pm = getEntityPersistenceMeta(cls);
-    // Audit-trail tables are internal bookkeeping — they never emit by
-    // construction; `events:false` opt-outs are equally silent.
-    if (pm.isAuditTrailEntity || pm.events === false) continue;
-    const entity = entityApiName(cls);
-    const meta = servedEntityDecl(cls)?.meta;
-    emits.push({
-      subject: `events.api.${entity}.>`,
-      ...(meta
-        ? { label_key: `${meta.entities_ns ?? "system"}.entities.${meta.translation_key ?? entity}.singular` }
-        : {}),
-      payload_schema: entityEventPayloadSchema(meta),
-      entity: { entity },
-    });
-  }
-  return emits;
-}
-
-/**
  * Self-enroll the BE into public.service_registry (`code='api'`). The BE
  * never sends `service.register` — it owns the registry — but its own
  * audit writes stamp `system:api`, and the `system:<code>` convention
@@ -438,7 +406,7 @@ async function enrollServiceRegistryIdentity(): Promise<void> {
     detectPackageIdentity(),
     {
       events: { emits },
-      entities: emits.map((e) => e.entity.entity),
+      entities: apiEndpointEntities(emits),
     },
   );
   logger.info(`service_registry self-enrollment (api): ${outcome}`, { tags: ["core"] });
