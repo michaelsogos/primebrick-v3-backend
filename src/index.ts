@@ -418,7 +418,7 @@ function apiEventEmissions() {
         ? { label_key: `${meta.entities_ns ?? "system"}.entities.${meta.translation_key ?? entity}.singular` }
         : {}),
       payload_schema: entityEventPayloadSchema(meta),
-      entity: { key: "after", entity },
+      entity: { entity },
     });
   }
   return emits;
