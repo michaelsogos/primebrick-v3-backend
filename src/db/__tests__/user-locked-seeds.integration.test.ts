@@ -3,13 +3,13 @@
  *
  * This spec is intentionally database-backed: seeds are domain data, so the
  * definitive proof is the migrated database state, not the patch text.
- * RED until the signed migration patch is applied.
+ * COMM-only correction: the mistaken BE/system `default_language_iso` seed is
+ * retired hard; USER_LOCKED public event translations remain.
  */
 
 import "dotenv/config";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { Pool } from "pg";
-import { extJsonParse } from "@primebrick/sdk";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
@@ -39,26 +39,6 @@ const EVENT_VALUES: Record<string, Record<(typeof LANGUAGES)[number], string>> =
 
 const CONFIG_LABEL_KEY = "system.settings.config.localization.default_language_iso.label";
 const CONFIG_DESC_KEY = "system.settings.config.localization.default_language_iso.description";
-const CONFIG_VALUES: Record<string, Record<(typeof LANGUAGES)[number], string>> = {
-  [CONFIG_LABEL_KEY]: {
-    "de-DE": "Standardsprache",
-    "en-GB": "Default language",
-    "en-US": "Default language",
-    "es-ES": "Idioma predeterminado",
-    "fr-FR": "Langue par défaut",
-    "it-IT": "Lingua predefinita",
-    "pt-PT": "Idioma predefinido",
-  },
-  [CONFIG_DESC_KEY]: {
-    "de-DE": "Standardsprache, die als Fallback für die Benutzeroberfläche und Mitteilungen verwendet wird.",
-    "en-GB": "Default language used as fallback for the UI and communications.",
-    "en-US": "Default language used as fallback for the UI and communications.",
-    "es-ES": "Idioma predeterminado usado como fallback para la interfaz y las comunicaciones.",
-    "fr-FR": "Langue par défaut utilisée comme solution de repli pour l’interface et les communications.",
-    "it-IT": "Lingua predefinita usata come fallback per l'interfaccia e le comunicazioni.",
-    "pt-PT": "Idioma predefinido usado como fallback para a interface e as comunicações.",
-  },
-};
 
 let configRows: any[] = [];
 let auditRows: any[] = [];
@@ -79,8 +59,10 @@ beforeAll(async () => {
     await pool.query(
       `SELECT a.entity_uuid::text, a.action, a.changed_by, a.version, a.delta
          FROM system.config_entries_audit a
-         JOIN system.config_entries c ON c.uuid = a.entity_uuid
-        WHERE c.key = 'default_language_iso'`,
+        WHERE a.delta->'key'->>'new' = 'default_language_iso'
+           OR a.entity_uuid IN (
+             SELECT c.uuid FROM system.config_entries c WHERE c.key = 'default_language_iso'
+           )`,
     )
   ).rows;
   publicTranslationRows = (
@@ -116,50 +98,16 @@ afterAll(async () => {
   await pool.end();
 });
 
-describe("USER_LOCKED seed migration", () => {
-  it("seeds default_language_iso as the global editable system fallback language", () => {
-    expect(configRows).toHaveLength(1);
-    const row = configRows[0];
-    expect(row).toMatchObject({
-      key: "default_language_iso",
-      value: "en-US",
-      type: "string",
-      label_key: CONFIG_LABEL_KEY,
-      description_key: CONFIG_DESC_KEY,
-      reserved: true,
-      group_key: "system_settings",
-      created_by: MIGRATION_ACTOR,
-      updated_by: MIGRATION_ACTOR,
-      version: 1,
-      deleted_at: null,
-    });
-    expect(extJsonParse(row.type_config)).toEqual({
-      validation: {
-        required: true,
-        rules: {
-          regex: {
-            pattern: "^(de-DE|en-GB|en-US|es-ES|fr-FR|it-IT|pt-PT)$",
-          },
-        },
-      },
-    });
+describe("USER_LOCKED seed migration — COMM-only correction", () => {
+  it("retires the mistaken BE/system default_language_iso config row with a hard delete", () => {
+    expect(configRows).toEqual([]);
   });
 
-  it("writes the mandatory audit row for the SQL-seeded config entry", () => {
-    expect(auditRows).toHaveLength(1);
-    const audit = auditRows[0];
-    expect(audit).toMatchObject({
-      entity_uuid: configRows[0]?.uuid,
-      action: "INSERT",
-      changed_by: MIGRATION_ACTOR,
-      version: 1,
-    });
-    expect(audit.delta?.key?.new).toBe("default_language_iso");
-    expect(audit.delta?.value?.new).toBe("en-US");
-    expect(audit.delta?.reserved?.new).toBe(true);
+  it("retires the audit twin of the mistaken SQL-seeded config entry", () => {
+    expect(auditRows).toEqual([]);
   });
 
-  it("seeds USER_LOCKED event label and description in public app translations for all seven languages", () => {
+  it("keeps USER_LOCKED event label and description in public app translations for all seven languages", () => {
     expect(publicTranslationRows).toHaveLength(14);
     for (const [key, byLanguage] of Object.entries(EVENT_VALUES)) {
       for (const language of LANGUAGES) {
@@ -175,20 +123,8 @@ describe("USER_LOCKED seed migration", () => {
     }
   });
 
-  it("seeds default-language admin copy in system translations for all seven languages", () => {
-    expect(systemTranslationRows).toHaveLength(14);
-    for (const [key, byLanguage] of Object.entries(CONFIG_VALUES)) {
-      for (const language of LANGUAGES) {
-        const row = systemTranslationRows.find((r) => r.key === key && r.language === language);
-        expect(row, `${key}/${language}`).toMatchObject({
-          value: byLanguage[language],
-          created_by: MIGRATION_ACTOR,
-          updated_by: MIGRATION_ACTOR,
-          version: 1,
-          deleted_at: null,
-        });
-      }
-    }
+  it("retires the misplaced BE/system default-language admin copy from system translations", () => {
+    expect(systemTranslationRows).toEqual([]);
   });
 
   it("keeps app and system translation namespaces segregated", () => {
