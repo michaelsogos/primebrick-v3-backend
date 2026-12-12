@@ -29,11 +29,15 @@ describe("api event emissions census", () => {
     expect(entry?.entity).toEqual({ entity: "user_profile", table: "user_profiles" });
     const schema = entry?.payload_schema;
     if (!schema) throw new Error("USER_LOCKED census entry must carry payload_schema");
-    expect(schema.required).toEqual(expect.arrayContaining(["event", "entity", "notification", "lockout"]));
+    expect(schema.required).toEqual(expect.arrayContaining(["event", "entity", "lockout"]));
+    expect(schema.required).not.toEqual(expect.arrayContaining(["notification"]));
     expect(schema.properties).toHaveProperty("event");
     expect(schema.properties).toHaveProperty("entity");
     expect(schema.properties).toHaveProperty("notification");
     expect(schema.properties).toHaveProperty("lockout");
+    const notification = (schema.properties as Record<string, any>).notification;
+    expect(notification.required ?? []).toEqual([]);
+    expect(notification.properties).toHaveProperty("user_locale");
     expect(schema.properties).not.toHaveProperty("entity_diff");
   });
 

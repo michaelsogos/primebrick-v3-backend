@@ -6,8 +6,9 @@
  *  2. the emitted envelope is platform-owned schema:3 and identifies the
  *     user_profiles row through event.uuid;
  *  3. emission carries the enriched payload needed by declarative reactions —
- *     recipient snapshot, notification language, attempted username and
- *     lockout metadata;
+ *     recipient snapshot, the raw optional user locale fact, attempted username
+ *     and lockout metadata; language fallback/defaults belong to EmailSender,
+ *     never to the security event source;
  *  4. the onset gate is business-level: a second observation inside the same
  *     lockout window does not publish another event (NATS transport dedupe
  *     cannot know this);
@@ -35,7 +36,7 @@ function input() {
     },
     attempted_username: "mario.rossi",
     locked_minutes: 5,
-    language_iso: "it-IT",
+    user_locale: "it-IT",
     event_at: EVENT_AT,
   } as const;
 }
@@ -81,7 +82,7 @@ describe("USER_LOCKED semantic event emission", () => {
       idp_username: "mario.rossi",
       idp_org: "acme",
     });
-    expect(wire.notification).toEqual({ language_iso: "it-IT" });
+    expect(wire.notification).toEqual({ user_locale: "it-IT" });
     expect(wire.lockout).toEqual({
       attempted_username: "mario.rossi",
       locked_minutes: 5,
@@ -125,11 +126,10 @@ describe("USER_LOCKED login-failure orchestration", () => {
       idp_org: "acme",
     }),
     find_ui_locale: async () => "it-IT",
-    default_language_iso: async () => "de-DE",
     acquire_onset: async () => true,
   };
 
-  it("emits once for a Casdoor lockout using user locale before org default", async () => {
+  it("emits once for a Casdoor lockout carrying the raw user locale fact", async () => {
     const publish = vi.spyOn(NatsClient, "publish").mockResolvedValue(1n);
     const mod = await import("../user-locked-events.js");
     const emitted = await mod.emitUserLockedForLoginFailure(
@@ -143,27 +143,20 @@ describe("USER_LOCKED login-failure orchestration", () => {
     expect(emitted).toBe(true);
     expect(publish).toHaveBeenCalledTimes(1);
     const [, wire] = publish.mock.calls[0] as unknown as [string, Record<string, any>];
-    expect(wire.notification.language_iso).toBe("it-IT");
+    expect(wire.notification).toEqual({ user_locale: "it-IT" });
     expect(wire.lockout.locked_minutes).toBe(5);
   });
 
-  it("uses org default when no ui_locale preference exists, then en-US as final fallback", async () => {
+  it("omits the locale fact when no ui_locale preference exists — no org/default fallback in the BE", async () => {
     const publish = vi.spyOn(NatsClient, "publish").mockResolvedValue(1n);
     const mod = await import("../user-locked-events.js");
-    await mod.emitUserLockedForLoginFailure(
+    const emitted = await mod.emitUserLockedForLoginFailure(
       { attempted_username: "mario.rossi", idp_org: "acme", failure_reason: "too many times" },
       { ...baseDeps, find_ui_locale: async () => null },
     );
-    let [, wire] = publish.mock.calls[0] as unknown as [string, Record<string, any>];
-    expect(wire.notification.language_iso).toBe("de-DE");
-
-    publish.mockClear();
-    await mod.emitUserLockedForLoginFailure(
-      { attempted_username: "mario.rossi", idp_org: "acme", failure_reason: "too many times" },
-      { ...baseDeps, find_ui_locale: async () => null, default_language_iso: async () => undefined },
-    );
-    [, wire] = publish.mock.calls[0] as unknown as [string, Record<string, any>];
-    expect(wire.notification.language_iso).toBe("en-US");
+    expect(emitted).toBe(true);
+    const [, wire] = publish.mock.calls[0] as unknown as [string, Record<string, any>];
+    expect(wire.notification).toBeUndefined();
   });
 
   it("does not resolve users or emit for non-lockout failures", async () => {

@@ -121,7 +121,6 @@ export class AuthSessionService {
           find_user: (identity, org) => this.users.getByLoginIdentity(identity, org),
           find_ui_locale: async (userUuid) =>
             (await new UserPreferencesService().findByKey(userUuid, "ui_locale"))?.value,
-          default_language_iso: () => cfg.default_language_iso,
           acquire_onset: async (key, ttlMs) => {
             const port = getCachePort();
             if (!port) {

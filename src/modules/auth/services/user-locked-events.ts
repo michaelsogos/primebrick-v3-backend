@@ -23,11 +23,11 @@ const USER_LOCKED_PAYLOAD = z.object({
     description: "Direct snapshot of the locked user profile — never before/after/delta.",
   }),
   notification: z.object({
-    language_iso: z.string().regex(LANG_RE).meta({
+    user_locale: z.string().regex(LANG_RE).optional().meta({
       format: "lang",
-      description: "Resolved notification language: user preference, org default, then en-US fallback.",
+      description: "Raw user-interface locale preference when present; EmailSender owns any notification fallback/default resolution.",
     }),
-  }).meta({ description: "Recipient-facing notification context resolved at the source." }),
+  }).optional().meta({ description: "Recipient-facing notification facts observed at the source, never resolved defaults." }),
   lockout: z.object({
     attempted_username: z.string().min(1).meta({ description: "Username submitted in the locked login attempt." }),
     locked_minutes: z.number().int().positive().optional().meta({ description: "Lockout duration in minutes when the IDP reports it." }),
@@ -62,7 +62,7 @@ export interface EmitUserLockedEventInput {
   };
   attempted_username: string;
   locked_minutes?: number;
-  language_iso: string;
+  user_locale?: string;
   event_at: string;
   headers?: Record<string, string>;
 }
@@ -89,7 +89,7 @@ export async function emitUserLockedEvent(
     headers: input.headers,
     payload: {
       entity: { ...input.user },
-      notification: { language_iso: input.language_iso },
+      ...(input.user_locale ? { notification: { user_locale: input.user_locale } } : {}),
       lockout: {
         attempted_username: input.attempted_username,
         ...(input.locked_minutes !== undefined ? { locked_minutes: input.locked_minutes } : {}),
@@ -110,7 +110,6 @@ export interface UserLockedLoginFailureInput {
 export interface UserLockedLoginFailureDeps extends EmitUserLockedEventDeps {
   find_user: (attempted_username: string, idp_org: string) => Promise<EmitUserLockedEventInput["user"] | null>;
   find_ui_locale: (user_uuid: string) => Promise<unknown>;
-  default_language_iso: () => Promise<string | undefined> | string | undefined;
 }
 
 export function parseUserLockedMinutes(failure_reason: string): number | undefined {
@@ -126,15 +125,12 @@ export async function emitUserLockedForLoginFailure(
   const user = await deps.find_user(input.attempted_username, input.idp_org);
   if (!user) return false;
   const preferred = await deps.find_ui_locale(user.uuid);
-  const configured = await deps.default_language_iso();
-  const language_iso = typeof preferred === "string" && preferred.length > 0
-    ? preferred
-    : configured ?? "en-US";
+  const user_locale = typeof preferred === "string" && preferred.length > 0 ? preferred : undefined;
   return emitUserLockedEvent({
     user,
     attempted_username: input.attempted_username,
     locked_minutes: parseUserLockedMinutes(input.failure_reason),
-    language_iso,
+    user_locale,
     event_at: new Date().toISOString(),
     headers: input.headers,
   }, deps);
