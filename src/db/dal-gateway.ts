@@ -39,6 +39,8 @@ const lazyCachePort: CachePort = {
   get: <T>(key: string) => getCachePort()?.get<T>(key) ?? Promise.resolve(null),
   set: <T>(key: string, value: T, ttl?: number) =>
     getCachePort()?.set(key, value, ttl) ?? Promise.resolve(),
+  setIfAbsent: <T>(key: string, value: T, ttl: number) =>
+    getCachePort()?.setIfAbsent(key, value, ttl) ?? Promise.resolve(true),
   del: (key: string) => getCachePort()?.del(key) ?? Promise.resolve(),
   delByPrefix: (prefix: string) => getCachePort()?.delByPrefix(prefix) ?? Promise.resolve(),
   ping: () => getCachePort()?.ping() ?? Promise.resolve(false),

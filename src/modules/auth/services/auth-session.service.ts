@@ -26,8 +26,11 @@
 import { getAuthConfig } from "../config.js";
 import { UserService } from "./user.service.js";
 import { CasdoorService } from "./casdoor.service.js";
-import { requireActor } from "@primebrick/sdk";
+import { logger, requireActor } from "@primebrick/sdk";
 import { DAL_NOW } from "@primebrick/dal-pg";
+import { getCachePort } from "../../../cache/cache-port-holder.js";
+import { UserPreferencesService } from "./user-preferences.service.js";
+import { emitUserLockedForLoginFailure } from "./user-locked-events.js";
 import {
   ApiError,
   NotFoundError,
@@ -109,6 +112,28 @@ export class AuthSessionService {
 
     if (!response.ok) {
       const errorText = await response.text();
+      try {
+        await emitUserLockedForLoginFailure({
+          attempted_username: input.username,
+          idp_org: cfg.idp_organization!,
+          failure_reason: errorText,
+        }, {
+          find_user: (identity, org) => this.users.getByLoginIdentity(identity, org),
+          find_ui_locale: async (userUuid) =>
+            (await new UserPreferencesService().findByKey(userUuid, "ui_locale"))?.value,
+          default_language_iso: () => cfg.default_language_iso,
+          acquire_onset: async (key, ttlMs) => {
+            const port = getCachePort();
+            if (!port) {
+              logger.warn("Redis cache unavailable — USER_LOCKED onset dedupe degraded", { tags: ["auth"] });
+              return true;
+            }
+            return port.setIfAbsent(key, { purpose: "user_locked" }, ttlMs);
+          },
+        });
+      } catch (error) {
+        logger.warn(`USER_LOCKED emission failed best-effort: ${error}`, { tags: ["auth"] });
+      }
       // Insert FAILED login auth event (best-effort, non-blocking).
       // No JWT → no resolvable user UUID → user_profile_uuid is null,
       // attempted_username captures the username that was tried.

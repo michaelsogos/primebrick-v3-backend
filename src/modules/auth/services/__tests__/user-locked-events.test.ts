@@ -114,3 +114,79 @@ describe("USER_LOCKED semantic event emission", () => {
     expect(publish).not.toHaveBeenCalled();
   });
 });
+
+describe("USER_LOCKED login-failure orchestration", () => {
+  const baseDeps = {
+    find_user: async () => ({
+      uuid: USER_UUID,
+      email: "mario.rossi@example.com",
+      display_name: "Mario Rossi",
+      idp_username: "mario.rossi",
+      idp_org: "acme",
+    }),
+    find_ui_locale: async () => "it-IT",
+    default_language_iso: async () => "de-DE",
+    acquire_onset: async () => true,
+  };
+
+  it("emits once for a Casdoor lockout using user locale before org default", async () => {
+    const publish = vi.spyOn(NatsClient, "publish").mockResolvedValue(1n);
+    const mod = await import("../user-locked-events.js");
+    const emitted = await mod.emitUserLockedForLoginFailure(
+      {
+        attempted_username: "mario.rossi",
+        idp_org: "acme",
+        failure_reason: "signin error: too many times, locked for 5 minutes",
+      },
+      baseDeps,
+    );
+    expect(emitted).toBe(true);
+    expect(publish).toHaveBeenCalledTimes(1);
+    const [, wire] = publish.mock.calls[0] as unknown as [string, Record<string, any>];
+    expect(wire.notification.language_iso).toBe("it-IT");
+    expect(wire.lockout.locked_minutes).toBe(5);
+  });
+
+  it("uses org default when no ui_locale preference exists, then en-US as final fallback", async () => {
+    const publish = vi.spyOn(NatsClient, "publish").mockResolvedValue(1n);
+    const mod = await import("../user-locked-events.js");
+    await mod.emitUserLockedForLoginFailure(
+      { attempted_username: "mario.rossi", idp_org: "acme", failure_reason: "too many times" },
+      { ...baseDeps, find_ui_locale: async () => null },
+    );
+    let [, wire] = publish.mock.calls[0] as unknown as [string, Record<string, any>];
+    expect(wire.notification.language_iso).toBe("de-DE");
+
+    publish.mockClear();
+    await mod.emitUserLockedForLoginFailure(
+      { attempted_username: "mario.rossi", idp_org: "acme", failure_reason: "too many times" },
+      { ...baseDeps, find_ui_locale: async () => null, default_language_iso: async () => undefined },
+    );
+    [, wire] = publish.mock.calls[0] as unknown as [string, Record<string, any>];
+    expect(wire.notification.language_iso).toBe("en-US");
+  });
+
+  it("does not resolve users or emit for non-lockout failures", async () => {
+    const publish = vi.spyOn(NatsClient, "publish").mockResolvedValue(1n);
+    const findUser = vi.fn(baseDeps.find_user);
+    const mod = await import("../user-locked-events.js");
+    const emitted = await mod.emitUserLockedForLoginFailure(
+      { attempted_username: "mario.rossi", idp_org: "acme", failure_reason: "password incorrect" },
+      { ...baseDeps, find_user: findUser },
+    );
+    expect(emitted).toBe(false);
+    expect(findUser).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("does not emit for an unknown login identity — anti-enumeration is preserved", async () => {
+    const publish = vi.spyOn(NatsClient, "publish").mockResolvedValue(1n);
+    const mod = await import("../user-locked-events.js");
+    const emitted = await mod.emitUserLockedForLoginFailure(
+      { attempted_username: "ghost", idp_org: "acme", failure_reason: "too many times" },
+      { ...baseDeps, find_user: async () => null },
+    );
+    expect(emitted).toBe(false);
+    expect(publish).not.toHaveBeenCalled();
+  });
+});

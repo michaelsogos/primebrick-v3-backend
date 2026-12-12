@@ -125,6 +125,9 @@ export interface AuthConfigDb {
   // Set to a Redis URL (e.g. "redis://redis:6379" or "redis://external-redis:6379")
   // to enable the cache layer. Configured by the admin in the config_entries table.
   redis_url?: string;
+
+  /** Org/platform notification language fallback — optional config row. */
+  default_language_iso?: string;
 }
 
 // ─── Errors ──────────────────────────────────────────────────────────────────

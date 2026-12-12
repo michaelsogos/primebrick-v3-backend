@@ -99,3 +99,43 @@ export async function emitUserLockedEvent(
   });
   return true;
 }
+
+export interface UserLockedLoginFailureInput {
+  attempted_username: string;
+  idp_org: string;
+  failure_reason: string;
+  headers?: Record<string, string>;
+}
+
+export interface UserLockedLoginFailureDeps extends EmitUserLockedEventDeps {
+  find_user: (attempted_username: string, idp_org: string) => Promise<EmitUserLockedEventInput["user"] | null>;
+  find_ui_locale: (user_uuid: string) => Promise<unknown>;
+  default_language_iso: () => Promise<string | undefined> | string | undefined;
+}
+
+export function parseUserLockedMinutes(failure_reason: string): number | undefined {
+  const match = /locked for (\d+) minutes?/i.exec(failure_reason);
+  return match ? Number.parseInt(match[1]!, 10) : undefined;
+}
+
+export async function emitUserLockedForLoginFailure(
+  input: UserLockedLoginFailureInput,
+  deps: UserLockedLoginFailureDeps,
+): Promise<boolean> {
+  if (!/too many times/i.test(input.failure_reason)) return false;
+  const user = await deps.find_user(input.attempted_username, input.idp_org);
+  if (!user) return false;
+  const preferred = await deps.find_ui_locale(user.uuid);
+  const configured = await deps.default_language_iso();
+  const language_iso = typeof preferred === "string" && preferred.length > 0
+    ? preferred
+    : configured ?? "en-US";
+  return emitUserLockedEvent({
+    user,
+    attempted_username: input.attempted_username,
+    locked_minutes: parseUserLockedMinutes(input.failure_reason),
+    language_iso,
+    event_at: new Date().toISOString(),
+    headers: input.headers,
+  }, deps);
+}
