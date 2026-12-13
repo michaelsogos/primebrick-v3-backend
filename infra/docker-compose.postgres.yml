@@ -149,6 +149,43 @@ services:
     networks:
       - primebrick-infra-net
 
+  # SeaweedFS object storage — shape A (single all-in-one container).
+  # Probe-proven in arch-object-storage T1.b: 74 MiB footprint, byte-exact
+  # crash recovery. The growth env vars are BINDING: the default growth
+  # policy batches 7 volumes across distinct nodes, impossible on a single
+  # volume server — without these the master cannot allocate volumes.
+  # Filer metadata lives in the platform PostgreSQL `seaweedfs` database
+  # (created by init-db/02 on fresh volumes; on existing volumes create it
+  # once manually: CREATE DATABASE seaweedfs OWNER primebrick;).
+  # The S3 endpoint is consumed ONLY by the Primebrick storage microservice
+  # — never expose it to clients; all byte traffic flows through the BE.
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.56
+    container_name: primebrick-seaweedfs
+    command: "server -filer -s3 -ip=seaweedfs -dir=/data -volume.max=30 -master.volumeSizeLimitMB=20 -s3.port=8333 -s3.ip.bind=0.0.0.0 -s3.config=/etc/seaweedfs/s3.json"
+    ports:
+      - "127.0.0.1:${S3_HOST_PORT:-8333}:8333"
+      - "127.0.0.1:${SEAWEED_MASTER_HOST_PORT:-9333}:9333"
+      - "127.0.0.1:${SEAWEED_FILER_HOST_PORT:-8888}:8888"
+    environment:
+      WEED_MASTER_VOLUME_GROWTH_COPY_1: 1
+      WEED_MASTER_VOLUME_GROWTH_COPY_2: 2
+      WEED_MASTER_VOLUME_GROWTH_COPY_OTHER: 1
+    volumes:
+      - primebrick_seaweedfs_data:/data
+      - ./seaweedfs-conf/filer.toml:/etc/seaweedfs/filer.toml:ro
+      - ./seaweedfs-conf/s3-config.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8333/healthz >/dev/null || curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:8333/ | grep -q 403"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - primebrick-infra-net
+
 volumes:
   primebrick_pg18_data:
     # Fixed name so the volume is easy to spot and is not tied to the compose project prefix.
@@ -162,6 +199,9 @@ volumes:
   primebrick_redis_data:
     # Named volume for Redis AOF persistence across container restarts.
     name: primebrick_redis_data
+  primebrick_seaweedfs_data:
+    # Named volume for SeaweedFS object bytes persistence across container restarts.
+    name: primebrick_seaweedfs_data
 
 networks:
   primebrick-infra-net:
