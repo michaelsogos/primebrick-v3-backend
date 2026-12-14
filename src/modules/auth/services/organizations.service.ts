@@ -82,6 +82,12 @@ export class OrganizationsService {
     }
   }
 
+  /** Resolve an organization row by its IDP code (`owner/name`) — the tenant
+   *  lookup behind org_uuid gateway propagation. Entity reads are @Cached. */
+  async resolveByIdpCode(idpCode: string): Promise<OrganizationDetailDto | null> {
+    return this.getByIdpCode(idpCode);
+  }
+
   private async getByIdpCode(idpCode: string): Promise<OrganizationDetailDto | null> {
     const result = await this.svc.list({
       filters: [{ field: "idp_code", op: "=", value: idpCode }],

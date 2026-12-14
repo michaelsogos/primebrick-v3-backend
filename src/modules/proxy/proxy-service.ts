@@ -34,6 +34,7 @@ import {
   serializeAuthUserToHeaders,
 } from "@primebrick/sdk";
 import { backendIdentityHeaders } from "./backend-identity.js";
+import { OrganizationsService } from "../auth/services/organizations.service.js";
 import { ServiceRegistryService, type ServiceRegistryEntry } from "../system/service-registry.service.js";
 
 // Round-robin counters (in-memory, per process, per service code)
@@ -75,8 +76,12 @@ const FORWARDED_RESPONSE_HEADERS = ["content-type", "etag", "content-disposition
  * by the caller.
  */
 export function buildProxyRequestHeaders(req: Request): Record<string, string> {
+  // Byte-transparency contract (doc proxy.mdx "passed back verbatim"): the
+  // client's real content-type survives the hop — binary uploads must never
+  // be masked as JSON. JSON stays the default for bodiless/legacy calls.
+  const clientContentType = req.headers["content-type"];
   const headers: Record<string, string> = {
-    "Content-Type": "application/json",
+    "Content-Type": typeof clientContentType === "string" && clientContentType.length > 0 ? clientContentType : "application/json",
   };
   for (const name of FORWARDED_REQUEST_HEADERS) {
     const value = req.headers[name];
@@ -186,6 +191,16 @@ export async function proxyRequest(req: Request, res: Response): Promise<void> {
   // Serialize the resolved AuthUser into headers for the microservice (GATEWAY-RESOLVED mode)
   let authHeaders: Record<string, string> = {};
   if (req.user) {
+    if (req.user.idp_org && req.user.org_uuid == null) {
+      try {
+        // GAP-1: resolve the tenant key — organizations.idp_code ↔ user.idp_org.
+        // Entity reads are @Cached(300s); a miss stays null (org-less users).
+        const org = await new OrganizationsService().resolveByIdpCode(req.user.idp_org);
+        if (org) req.user.org_uuid = org.uuid;
+      } catch {
+        // resolution failure must never break the proxy hop — tenant-less degradation is honest
+      }
+    }
     const cfg = await getAuthConfig();
     authHeaders = serializeAuthUserToHeaders(req.user, cfg);
   }
@@ -201,11 +216,24 @@ export async function proxyRequest(req: Request, res: Response): Promise<void> {
     };
 
     if (req.method !== "GET" && req.method !== "HEAD") {
-      fetchOptions.body = extJsonStringify(req.body);
+      const ct = String(req.headers["content-type"] ?? "");
+      if (ct.includes("json")) {
+        fetchOptions.body = extJsonStringify(req.body);
+      } else {
+        // Binary verbatim: the ext-json parser never consumed non-JSON bodies,
+        // so the raw stream is still readable here. Buffered whole because the
+        // internal signing contract hashes the entire body — v1 documented
+        // constraint, byte-exact end-to-end.
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        const raw = Buffer.concat(chunks);
+        if (raw.length > 0) fetchOptions.body = raw;
+      }
     }
 
     const response = await internalFetch(targetUrl, fetchOptions);
-    const body = await response.text();
+    const bodyBuf = Buffer.from(await response.arrayBuffer());
+    const body = bodyBuf.toString("utf-8");
 
     // Log non-2xx responses from the US to the BE console with full detail.
     if (!response.ok) {
@@ -239,8 +267,8 @@ export async function proxyRequest(req: Request, res: Response): Promise<void> {
       res.setHeader("Content-Type", "application/json");
     }
 
-    // Pass the response body through as-is.
-    res.send(body);
+    // Pass the response body through byte-exact — binary downloads corrupt under utf-8.
+    res.send(bodyBuf);
   } catch (err) {
     // Network error — US is unreachable
     logger.error(`Failed to reach ${targetUrl}:`, { tags: ["proxy"],
