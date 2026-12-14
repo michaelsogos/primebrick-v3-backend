@@ -88,6 +88,19 @@ export class OrganizationsService {
     return this.getByIdpCode(idpCode);
   }
 
+  /** Resolve by the Casdoor organization NAME — the `owner` claim on user
+   *  tokens carries the flat org name ("acme"), not the composite idp_code
+   *  ("admin/acme"); the correspondence is documented in casdoor-api-client.ts
+   *  ("`owner` = the Casdoor organization name"). Casdoor org names are unique
+   *  per instance, so the match is honest. */
+  async resolveByOrgName(orgName: string): Promise<OrganizationDetailDto | null> {
+    const result = await this.svc.list({
+      filters: [{ field: "idp_name", op: "=", value: orgName }],
+      page_size: 1,
+    });
+    return result.rows[0] ?? null;
+  }
+
   private async getByIdpCode(idpCode: string): Promise<OrganizationDetailDto | null> {
     const result = await this.svc.list({
       filters: [{ field: "idp_code", op: "=", value: idpCode }],

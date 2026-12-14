@@ -195,10 +195,11 @@ export async function proxyRequest(req: Request, res: Response): Promise<void> {
       try {
         // GAP-1: resolve the tenant key — organizations.idp_code ↔ user.idp_org.
         // Entity reads are @Cached(300s); a miss stays null (org-less users).
-        const org = await new OrganizationsService().resolveByIdpCode(req.user.idp_org);
+        const org = await new OrganizationsService().resolveByOrgName(req.user.idp_org);
         if (org) req.user.org_uuid = org.uuid;
-      } catch {
-        // resolution failure must never break the proxy hop — tenant-less degradation is honest
+      } catch (err) {
+        // resolution failure must never break the proxy hop, but it is NEVER silent
+        logger.warn("org_uuid resolution failed — proxying without tenant key", { err, idp_org: req.user.idp_org });
       }
     }
     const cfg = await getAuthConfig();
