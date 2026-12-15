@@ -67,7 +67,11 @@ const FORWARDED_REQUEST_HEADERS = [
 ] as const;
 
 /** Response headers forwarded US→FE (in addition to status + body). */
-const FORWARDED_RESPONSE_HEADERS = ["content-type", "etag", "content-disposition"] as const;
+// content-length MUST ride the hop verbatim: for HEAD responses the body is
+// empty by definition and Express res.send would otherwise stamp length 0,
+// corrupting the one header HeadObject exists for. bodied responses carry the
+// same value either way (byte-exact passthrough), so this is never a regression.
+const FORWARDED_RESPONSE_HEADERS = ["content-type", "etag", "content-disposition", "content-length"] as const;
 
 /**
  * Build the outbound headers for a proxied request:
@@ -142,7 +146,28 @@ export function buildProxyRequestHeaders(req: Request): Record<string, string> {
     }
   }
   Object.assign(headers, backendIdentityHeaders());
-  return headers;
+  // Case-normalize: JS object keys are case-sensitive but HTTP headers are
+  // not — a capital-C `Content-Type` plus a lowercase `content-type` (set by
+  // the SignedHeaders loop) would BOTH hit the wire and the receiving node
+  // server concatenates duplicates with a comma, corrupting the signed
+  // material byte-level. Keys collapse case-insensitively; values are the
+  // same client-verbatim strings by construction.
+  const normalized: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    normalized[name.toLowerCase()] = value;
+  }
+  // host is a Fetch-spec forbidden header — undici silently drops it on the
+  // outbound hop, so the verbatim client host can NEVER ride as `host`.
+  // x-forwarded-host is the transport: for self-authenticating traffic it
+  // must carry the RAW host header (port included — the client signed it,
+  // port included); the default req.hostname path strips the port.
+  if ((req as unknown as Record<string, unknown>).selfAuthenticating === true) {
+    const rawHost = req.headers["host"];
+    if (typeof rawHost === "string" && rawHost.length > 0) {
+      normalized["x-forwarded-host"] = rawHost;
+    }
+  }
+  return normalized;
 }
 
 /**
@@ -307,8 +332,13 @@ export async function proxyRequest(req: Request, res: Response): Promise<void> {
       res.setHeader("Content-Type", "application/json");
     }
 
-    // Pass the response body through byte-exact — binary downloads corrupt under utf-8.
-    res.send(bodyBuf);
+    // Pass the response body through byte-exact — binary downloads corrupt
+    // under utf-8. Raw res.end, NEVER res.send: express stamps Content-Length
+    // unconditionally from the body length (response.js:198), which destroys
+    // HEAD responses (empty body by definition — the upstream length is the
+    // one header HeadObject exists for) and second-guesses a transparent
+    // proxy's only job. Node strips body bytes on HEAD responses itself.
+    res.end(bodyBuf);
   } catch (err) {
     // Network error — US is unreachable
     logger.error(`Failed to reach ${targetUrl}:`, { tags: ["proxy"],
