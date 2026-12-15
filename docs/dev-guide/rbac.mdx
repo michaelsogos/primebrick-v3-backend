@@ -97,6 +97,19 @@ wrapper that calls the SDK's `checkRbac()`.
 - `isPermissionSentinel(p)` — `true` for `PUBLIC` / `AUTHENTICATED_USER` / `AUTHENTICATED_ADMIN`
 - `listNonSentinelPermissions()` — all real permissions (used by the FE role-management UI)
 
+- `isFieldsecurityPermission(value)` — closed grammar gate for the dynamic
+  fieldsecurity leaf shape
+
+## Dynamic `fieldsecurity.*` family
+
+Field-level security permissions are **census-derived**, never members of the
+static `Permission` enum. Services publish `endpoints.fieldsecurity` facts at
+`service.register` (`entity` + `secured_columns`); the BE reads the enabled
+`service_registry` inventory and derives leaves in the closed shape
+`fieldsecurity.{entity}.{column}.{read|export}`. These leaves are concatenated
+into `/api/v1/system/permissions`, so the role editor treats them like any
+other selectable permission while ownership stays with the service metadata.
+
 ## The `rbacHandler(...)` declaration
 
 Every protected route MUST attach a handler produced by `rbacHandler(...)` as

@@ -100,7 +100,7 @@ export function systemRouter() {
     "/api/v1/system/permissions",
     rbacHandler([Permission.AUTHENTICATED_USER]),
     asyncHandler(async (_req, res) => {
-      res.json(service.listPermissionsCatalog());
+      res.json(await service.listPermissionsCatalog());
     }),
   );
 

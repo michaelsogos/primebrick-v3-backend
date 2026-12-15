@@ -21,7 +21,7 @@
 
 import { describe, it, expect } from "vitest";
 import { Router } from "express";
-import { Permission, isPermissionSentinel } from "@primebrick/sdk";
+import { Permission, isPermissionSentinel, isFieldsecurityPermission } from "@primebrick/sdk";
 import { PERMISSION_DECLARED } from "../../modules/auth/rbac.middleware.js";
 import { deriveEntityActions, STANDARD_OPS } from "../entity-actions.js";
 
@@ -251,5 +251,35 @@ describe("deriveEntityActions", () => {
     const list = actions.find((a) => a.op === "list")!;
     expect(list.enabled).toBe(true);
     expect(list.permissions).toEqual([Permission.CUSTOMER_READ_ALL]);
+  });
+});
+
+
+// ─── 5. fieldsecurity dynamic family ────────────────────────────────────────
+
+describe("fieldsecurity dynamic permission family", () => {
+  it("recognizes exactly fieldsecurity.{entity}.{column}.{read|export}", () => {
+    for (const value of [
+      "fieldsecurity.customer.email.read",
+      "fieldsecurity.customer.email.export",
+      "fieldsecurity.customer_contact.value.read",
+    ]) {
+      expect(isFieldsecurityPermission(value), value).toBe(true);
+    }
+  });
+
+  it("fails closed on malformed roots, axes and shapes", () => {
+    for (const value of [
+      "customer.email.read",
+      "fieldsecurity.customer.email",
+      "fieldsecurity.customer.email.write",
+      "fieldsecurity.customer.email.read.single",
+      "fieldsecurity.Customer.email.read",
+      "fieldsecurity.customer.Email.read",
+      "fieldsecurity..email.read",
+      "fieldsecurity",
+    ]) {
+      expect(isFieldsecurityPermission(value), value).toBe(false);
+    }
   });
 });

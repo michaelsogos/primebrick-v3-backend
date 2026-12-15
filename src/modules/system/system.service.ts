@@ -17,6 +17,7 @@ import { OrganizationsService } from "../auth/services/organizations.service.js"
 import { getRoleService } from "../auth/services/role.service.js";
 import { getConfigEntriesService } from "../auth/services/config-entries.service.js";
 import { ServiceRegistryService } from "./service-registry.service.js";
+import { collectFieldsecurityPermissionLeafKeys } from "./fieldsecurity-inventory.js";
 import {
   parsePasswordPolicy,
   getPasswordPolicyConfig,
@@ -62,10 +63,14 @@ export class SystemService {
 
   /**
    * Full non-sentinel permission catalog grouped by module prefix.
-   * Pure SDK data — no DB access.
+   * Static SDK permissions plus the census-derived fieldsecurity inventory —
+   * the dynamic family is never hand-registered in the enum.
    */
-  listPermissionsCatalog() {
-    const all = listNonSentinelPermissions();
+  async listPermissionsCatalog() {
+    const all = [
+      ...listNonSentinelPermissions(),
+      ...(await collectFieldsecurityPermissionLeafKeys()),
+    ];
     const modulesMap = new Map<string, string[]>();
     for (const p of all) {
       const mod = p.split(".")[0];

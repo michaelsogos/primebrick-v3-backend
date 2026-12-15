@@ -18,7 +18,7 @@ import { NatsClient, SERVICE_SUBJECTS, makeNatsRequestRoute, serviceLaneVerify, 
 import { ServiceRegistryService } from "../../modules/system/service-registry.service.js";
 import { TranslationsService } from "../../modules/system/translations.service.js";
 import { validateNavDeclaration } from "../../modules/module-nav-meta.js";
-import { validateEventsDeclaration, validateCallablesDeclaration, validateEntitiesDeclaration } from "@primebrick/sdk";
+import { validateEventsDeclaration, validateCallablesDeclaration, validateEntitiesDeclaration, validateFieldsecurityDeclaration } from "@primebrick/sdk";
 import { entityRegistry } from "../../modules/mcp/tools/entity-registry.js";
 import { discoverEntitiesFromService } from "../../modules/mcp/tools/openapi-discovery.js";
 import { serviceEventsBus } from "../../modules/proxy/service-events-bus.js";
@@ -132,6 +132,16 @@ export class ServiceLifecycleSubscriber {
                 tags: ["nats", `brick:${payload.code}`],
               });
               return { registered: false, error: entitiesError };
+            }
+            // Same enrollment gate for endpoints.fieldsecurity — the
+            // secured-column census feeds the governed RBAC permission
+            // inventory, so malformed facts must never reach the registry.
+            const fieldsecurityError = validateFieldsecurityDeclaration(payload.code, payload.endpoints?.["fieldsecurity"]);
+            if (fieldsecurityError) {
+              logger.warn(`service.register rejected for the brick '${payload.code}' — ${fieldsecurityError}`, {
+                tags: ["nats", `brick:${payload.code}`],
+              });
+              return { registered: false, error: fieldsecurityError };
             }
             return this.handleRegister(payload);
           },

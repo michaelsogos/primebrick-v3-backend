@@ -143,6 +143,19 @@ export class ServiceRegistryService {
     return rows as ServiceRegistryEntry[];
   }
 
+  /** Enabled rows only — domain query for boot/inventory projections that
+   *  must not scan disabled services. */
+  async findEnabled(): Promise<ServiceRegistryEntry[]> {
+    const rows = await getDal().findAll<ServiceRegistryEntity, ServiceRegistryEntry>(
+      ServiceRegistryEntity,
+      FULL_PROJECTION,
+      {
+        filters: [Filter.fieldValue(field(ServiceRegistryEntity, "is_enabled" as any), "=", true)],
+      },
+    );
+    return rows as ServiceRegistryEntry[];
+  }
+
   async insert(row: Partial<ServiceRegistryEntryWrite>): Promise<void> {
     await getDal().add(ServiceRegistryEntity, row as any, { actor: "system" });
   }
