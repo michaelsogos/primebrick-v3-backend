@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "key_id": "dev-micha-2",
-  "issued_at": "2026-12-12T21:08:35.215Z",
+  "key_id": "dev-micha-3",
+  "issued_at": "2026-12-15T17:56:50.336Z",
   "patches": {
     "00000000000000_init_database": "e7021d5473d69bc024ff2d2ef205215fce2f4f1eca48042ab2acb5bc295b2819",
     "00000000000001_seed_translations_en_gb": "7573061d7dee10bb8a2eb89df0e7fdf0e415368ebad9159d60f06801af1be4c6",
@@ -116,7 +116,8 @@
     "20270103100000_i18n_licensing_service_state": "94ba85cb09e435292ed372a19dd94373b845efc4c843558343c128f6984c10f7",
     "20270103110000_i18n_licensing_state_label": "7997cb84869f7bac0ac0eb5ba43c2791a4c58eff885e568d49bfb5b872478d8b",
     "20270103120000_user_locked_language_i18n": "8bd4604d86083b3cf2ab5f5c0238cb5f0ebadee47d8dfe06de9116f64ff38448",
-    "20270103130000_retire_be_default_language_iso": "e86c23ad30d771e48796ec3328249794ef305567a20e6b8bb3c43487be91a9b5"
+    "20270103130000_retire_be_default_language_iso": "e86c23ad30d771e48796ec3328249794ef305567a20e6b8bb3c43487be91a9b5",
+    "20270103140000_i18n_secured_field_shield": "25b120a76a0ccc5de6d7434833b62ce74639f0b84a4919911963a871139f9c4f"
   },
-  "signature": "ugSRppbn+2M9KBKNa5x1cdC8tzhjrPMvA4n321slP4omlHCOHmymkKmnKKs4XTX823Tk1OuYFlQ26sABbxLyDQ=="
+  "signature": "wxbOzi6pRpAtNVTC15QneP+vSYeggxQrY+zL4N1mc4pl2uDKYiMzKkI+TCaow6WzVbQCKDeKoZ1NBUtuO+CMDg=="
 }
