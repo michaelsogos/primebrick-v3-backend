@@ -31,6 +31,7 @@
  */
 
 import "dotenv/config";
+import { extJsonStringify, extJsonParse } from "@primebrick/sdk";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomBytes, randomUUID, createHash } from "node:crypto";
 import { Pool } from "pg";
@@ -126,7 +127,7 @@ async function post(path: string, body: unknown): Promise<{ status: number; body
   const res = await fetch(`${BASE_URL}${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    body: extJsonStringify(body),
     signal: AbortSignal.timeout(15_000),
   });
   return { status: res.status, body: await res.text() };
@@ -149,7 +150,7 @@ async function casdoorApi(path: string, init?: RequestInit): Promise<Record<stri
   });
   const text = await res.text();
   try {
-    return JSON.parse(text) as Record<string, unknown>;
+    return extJsonParse(text) as Record<string, unknown>;
   } catch {
     return null;
   }
@@ -160,7 +161,7 @@ async function mintProbeUser(): Promise<void> {
   await deleteProbeUser();
   const res = await casdoorApi("/add-user", {
     method: "POST",
-    body: JSON.stringify({
+    body: extJsonStringify({
       owner: idp.org,
       name: PROBE_USERNAME,
       displayName: "R18 Uniform Probe",
@@ -176,7 +177,7 @@ async function deleteProbeUser(): Promise<void> {
   if (!idp) return;
   await casdoorApi("/delete-user", {
     method: "POST",
-    body: JSON.stringify({ owner: idp.org, name: PROBE_USERNAME }),
+    body: extJsonStringify({ owner: idp.org, name: PROBE_USERNAME }),
   }).catch(() => {});
   probeUserCreated = false;
 }
@@ -274,7 +275,7 @@ describe("login uniformity (live)", () => {
     expect(wrongPw.status).toBe(401);
     expect(noUser.status).toBe(401);
     expect(noUser.body).toBe(wrongPw.body);
-    const parsed = JSON.parse(wrongPw.body);
+    const parsed = extJsonParse<Record<string, unknown>>(wrongPw.body);
     expect(parsed.internal_code).toBe("AUTH_FAILED");
     expect(parsed.detail).not.toMatch(/user does not exist|password is incorrect|doesn't exist/i);
   });
@@ -316,7 +317,7 @@ describe("login uniformity (live)", () => {
     const lockedProbe = await post("/api/v1/auth/login", { username: PROBE_USERNAME, password: "definitely-wrong" });
     expect(lockedProbe.status).toBe(401);
     expect(lockedProbe.body).toBe(referenceBody);
-    const parsed = JSON.parse(lockedProbe.body);
+    const parsed = extJsonParse<Record<string, unknown>>(lockedProbe.body);
     expect(parsed.internal_code).toBe("AUTH_FAILED");
     expect(parsed.detail ?? "").not.toMatch(/locked|wait|minutes/i);
   }, 120_000);
@@ -345,13 +346,13 @@ describe("welcome uniformity (live)", () => {
       expect(r.status).toBe(422);
       expect(r.body).toBe(reference.body);
     }
-    const parsed = JSON.parse(reference.body);
+    const parsed = extJsonParse<Record<string, unknown>>(reference.body);
     expect(parsed.internal_code).toBe("WELCOME_VERIFICATION_FAILED");
     // contrast: the valid fixture still verifies — success path untouched
     await cleanRateLimitKeys();
     const valid = await post("/api/v1/auth/welcome/verify", { token: fx("valid").token });
     expect(valid.status).toBe(200);
-    expect(JSON.parse(valid.body).valid).toBe(true);
+    expect(extJsonParse<Record<string, unknown>>(valid.body).valid).toBe(true);
   });
 
   it("send-otp — failure modes are byte-identical uniform 422", async () => {
@@ -373,7 +374,7 @@ describe("welcome uniformity (live)", () => {
       expect(r.status).toBe(422);
       expect(r.body).toBe(reference.body);
     }
-    expect(JSON.parse(reference.body).internal_code).toBe("WELCOME_OTP_SEND_FAILED");
+    expect(extJsonParse<Record<string, unknown>>(reference.body).internal_code).toBe("WELCOME_OTP_SEND_FAILED");
   });
 
   it("verify-otp — garbage/no-otp/wrong-code are byte-identical uniform 422", async () => {
@@ -395,7 +396,7 @@ describe("welcome uniformity (live)", () => {
       expect(r.status).toBe(422);
       expect(r.body).toBe(reference.body);
     }
-    expect(JSON.parse(reference.body).internal_code).toBe("WELCOME_OTP_VERIFICATION_FAILED");
+    expect(extJsonParse<Record<string, unknown>>(reference.body).internal_code).toBe("WELCOME_OTP_VERIFICATION_FAILED");
   });
 
   it("complete — garbage/revoked/completed are byte-identical uniform failures (no INVITATION_* oracle codes)", async () => {
@@ -422,7 +423,7 @@ describe("welcome uniformity (live)", () => {
       expect(r.status).toBe(422);
       expect(r.body).toBe(reference.body);
     }
-    const parsed = JSON.parse(reference.body);
+    const parsed = extJsonParse<Record<string, unknown>>(reference.body);
     expect(parsed.internal_code).toBe("WELCOME_COMPLETION_FAILED");
     expect(parsed.internal_code).not.toMatch(/INVITATION_ALREADY_COMPLETED|INVITATION_REVOKED|INVITATION_EXPIRED|OTP_INVALID/);
   });
@@ -483,14 +484,18 @@ describe("webauthn signin/begin uniformity (live)", () => {
 
     for (const r of [ghost, noPasskey]) {
       expect(r.status).toBe(200);
-      const parsed = JSON.parse(r.body);
+      const parsed = extJsonParse<{
+        options?: { publicKey: { challenge: string; timeout: number; rpId: string; allowCredentials: { type: string; id: string }[] } };
+        nonce: string;
+      }>(r.body);
       // never the verbatim Casdoor oracle
-      expect(JSON.stringify(parsed)).not.toMatch(/doesn't exist|does not exist|Found no credentials/i);
+      expect(extJsonStringify(parsed)).not.toMatch(/doesn't exist|does not exist|Found no credentials/i);
       const pk = parsed.options?.publicKey;
       expect(pk).toBeDefined();
+      if (!pk) throw new Error("publicKey missing in passkey options response");
       expect(typeof pk.challenge).toBe("string");
       expect(pk.challenge.length).toBeGreaterThanOrEqual(16);
-      expect(typeof pk.timeout).toBe("number");
+      expect(typeof pk.timeout).toBe("bigint"); // ext-json truth: integers decode as bigint — still pins numeric-ness (never a string)
       expect(typeof pk.rpId).toBe("string");
       expect(Array.isArray(pk.allowCredentials)).toBe(true);
       expect(pk.allowCredentials.length).toBeGreaterThan(0);

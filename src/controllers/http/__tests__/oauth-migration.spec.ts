@@ -32,6 +32,7 @@
  */
 
 import "dotenv/config";
+import { extJsonStringify, extJsonParse } from "@primebrick/sdk";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -67,7 +68,7 @@ let specClient: { client_id: string; client_secret: string } | null = null;
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 
-const b64urlJson = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const b64urlJson = (o: unknown) => Buffer.from(extJsonStringify(o)).toString("base64url");
 const SECURITY_AMENDED_PROBES = new Set([
   "authorize_consent_redirect",
   "authorize_casdoor_redirect",
@@ -160,11 +161,11 @@ beforeAll(async () => {
   const res = await fetch(`${BASE_URL}/mcp/oauth/register`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ redirect_uris: [CLIENT_REDIRECT], client_name: CLIENT_NAME }),
+    body: extJsonStringify({ redirect_uris: [CLIENT_REDIRECT], client_name: CLIENT_NAME }),
     signal: AbortSignal.timeout(15_000),
   });
   if (res.status === 201) {
-    const body = JSON.parse(await res.text()) as { client_id: string; client_secret: string };
+    const body = extJsonParse(await res.text()) as { client_id: string; client_secret: string };
     specClient = { client_id: body.client_id, client_secret: body.client_secret };
   } else if (CAPTURE) {
     const { randomUUID } = await import("node:crypto");
@@ -175,8 +176,8 @@ beforeAll(async () => {
          (client_id, client_secret, client_name, redirect_uris, grant_types, response_types, token_endpoint_auth_method, scope)
        VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8)`,
       [
-        clientId, clientSecret, CLIENT_NAME, JSON.stringify([CLIENT_REDIRECT]),
-        JSON.stringify(["authorization_code", "refresh_token"]), JSON.stringify(["code"]),
+        clientId, clientSecret, CLIENT_NAME, extJsonStringify([CLIENT_REDIRECT]),
+        extJsonStringify(["authorization_code", "refresh_token"]), extJsonStringify(["code"]),
         "client_secret_post", "mcp:tools",
       ],
     );
@@ -222,7 +223,7 @@ async function runProbe(p: Probe): Promise<GoldenEntry> {
     body = typeof p.form === "function" ? p.form(client) : p.form;
   } else if (p.json !== undefined) {
     headers["content-type"] = "application/json";
-    body = JSON.stringify(p.json);
+    body = extJsonStringify(p.json);
   }
   const res = await fetch(`${BASE_URL}${path}`, {
     method: p.method,
@@ -241,7 +242,7 @@ async function cleanRateLimitKeys(): Promise<void> {
 }
 
 function loadFixture(): GoldenFixture {
-  return JSON.parse(readFileSync(FIXTURE_PATH, "utf-8")) as GoldenFixture;
+  return extJsonParse(readFileSync(FIXTURE_PATH, "utf-8")) as GoldenFixture;
 }
 
 /**
@@ -258,9 +259,9 @@ function normalizeLocation(loc: string | null | undefined): string | null {
     const u = new URL(out);
     const state = u.searchParams.get("state");
     if (state) {
-      const decoded = JSON.parse(Buffer.from(state, "base64url").toString("utf-8")) as Record<string, unknown>;
+      const decoded = extJsonParse(Buffer.from(state, "base64url").toString("utf-8")) as Record<string, unknown>;
       if (typeof decoded.mcp_client_id === "string") decoded.mcp_client_id = "<client-id>";
-      u.searchParams.set("state", Buffer.from(JSON.stringify(decoded)).toString("base64url"));
+      u.searchParams.set("state", Buffer.from(extJsonStringify(decoded)).toString("base64url"));
       out = u.toString();
     }
   } catch {
@@ -280,7 +281,7 @@ describe.skipIf(!CAPTURE)("capture mode — golden baseline", () => {
       endpoints[p.key] = await runProbe(p);
     }
     mkdirSync(dirname(FIXTURE_PATH), { recursive: true });
-    writeFileSync(FIXTURE_PATH, JSON.stringify({ captured_at: new Date().toISOString(), endpoints }, null, 2));
+    writeFileSync(FIXTURE_PATH, extJsonStringify({ captured_at: new Date().toISOString(), endpoints }, 2));
     console.log(`captured ${Object.keys(endpoints).length} probes → ${FIXTURE_PATH}`);
     expect(existsSync(FIXTURE_PATH)).toBe(true);
   }, 120_000);
@@ -364,7 +365,7 @@ describe.skipIf(CAPTURE)("contract 3 — register ip-bucket flooding proof", () 
       const res = await fetch(`${BASE_URL}/mcp/oauth/register`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({}),
+        body: extJsonStringify({}),
         signal: AbortSignal.timeout(15_000),
       });
       statuses.push(res.status);
@@ -406,11 +407,11 @@ describe.skipIf(CAPTURE)("contract 6 — DELETE success semantics preserved", ()
     const reg = await fetch(`${BASE_URL}/mcp/oauth/register`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ redirect_uris: [CLIENT_REDIRECT], client_name: `${CLIENT_NAME} Throwaway` }),
+      body: extJsonStringify({ redirect_uris: [CLIENT_REDIRECT], client_name: `${CLIENT_NAME} Throwaway` }),
       signal: AbortSignal.timeout(15_000),
     });
     expect(reg.status).toBe(201);
-    const created = JSON.parse(await reg.text()) as { client_id: string };
+    const created = extJsonParse(await reg.text()) as { client_id: string };
     const del = await fetch(`${BASE_URL}/mcp/oauth/register/${created.client_id}`, {
       method: "DELETE",
       signal: AbortSignal.timeout(15_000),
@@ -492,7 +493,7 @@ describe.skipIf(CAPTURE)("contract 8 — edge semantics", () => {
     if (!serverReachable) return;
     const res = await fetch(`${BASE_URL}/mcp/oauth/token`, { method: "GET", signal: AbortSignal.timeout(10_000) });
     expect(res.status).toBe(405);
-    const problem = JSON.parse(await res.text());
+    const problem = extJsonParse<Record<string, unknown>>(await res.text());
     expect(problem.internal_code).toBe("METHOD_NOT_ALLOWED");
   });
 });

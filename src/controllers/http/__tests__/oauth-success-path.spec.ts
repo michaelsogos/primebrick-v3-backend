@@ -29,7 +29,7 @@ import "dotenv/config";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomBytes, createHash, randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { extJsonStringify } from "@primebrick/sdk";
+import { extJsonStringify, extJsonParse } from "@primebrick/sdk";
 import { acquireLiveStackLock, releaseLiveStackLock } from "./live-stack-lock.js";
 
 const BASE_URL = "http://localhost:3001";
@@ -66,7 +66,7 @@ async function casdoorApi(path: string, init?: RequestInit): Promise<Record<stri
   });
   const text = await res.text();
   try {
-    return JSON.parse(text) as Record<string, unknown>;
+    return extJsonParse(text) as Record<string, unknown>;
   } catch {
     return null;
   }
@@ -104,9 +104,9 @@ async function mintProbeUser(cfg: IdpConfig): Promise<void> {
     isForbidden: false,
     isDeleted: false,
   };
-  const res = await casdoorApi("/add-user", { method: "POST", body: JSON.stringify(body) });
+  const res = await casdoorApi("/add-user", { method: "POST", body: extJsonStringify(body) });
   if (!res || (res.status !== "ok" && res.msg !== "OK")) {
-    throw new Error(`add-user failed: ${JSON.stringify(res)?.slice(0, 300)}`);
+    throw new Error(`add-user failed: ${extJsonStringify(res)?.slice(0, 300)}`);
   }
   probeUserCreated = true;
 
@@ -120,10 +120,10 @@ async function mintProbeUser(cfg: IdpConfig): Promise<void> {
   if (!users.includes(qualified)) users.push(qualified);
   const replace = await casdoorApi(`/update-role?id=${encodeURIComponent(`${cfg.org}/administrators`)}`, {
     method: "POST",
-    body: JSON.stringify({ ...role, users }),
+    body: extJsonStringify({ ...role, users }),
   });
   if (!replace || replace.status !== "ok") {
-    throw new Error(`update-role failed: ${JSON.stringify(replace)?.slice(0, 300)}`);
+    throw new Error(`update-role failed: ${extJsonStringify(replace)?.slice(0, 300)}`);
   }
 }
 
@@ -134,7 +134,7 @@ async function deleteProbeUser(cfg: IdpConfig): Promise<void> {
     if (!user?.id) return;
     await casdoorApi(`/delete-user?id=${encodeURIComponent(`${cfg.org}/${PROBE_USERNAME}`)}`, {
       method: "POST",
-      body: JSON.stringify({ id: user.id, owner: cfg.org, name: PROBE_USERNAME }),
+      body: extJsonStringify({ id: user.id, owner: cfg.org, name: PROBE_USERNAME }),
     });
     // remove from role.users as well — the role is a full-replace resource
     const roleRes = await casdoorApi(`/get-role?id=${encodeURIComponent(`${cfg.org}/administrators`)}`);
@@ -142,7 +142,7 @@ async function deleteProbeUser(cfg: IdpConfig): Promise<void> {
     if (role && Array.isArray(role.users)) {
       const users = (role.users as string[]).filter((u) => u !== `${cfg.org}/${PROBE_USERNAME}`);
       if (users.length !== (role.users as string[]).length) {
-        await casdoorApi(`/update-role?id=${encodeURIComponent(`${cfg.org}/administrators`)}`, { method: "POST", body: JSON.stringify({ ...role, users }) });
+        await casdoorApi(`/update-role?id=${encodeURIComponent(`${cfg.org}/administrators`)}`, { method: "POST", body: extJsonStringify({ ...role, users }) });
       }
     }
   } catch {
@@ -164,7 +164,7 @@ function locationOf(res: Response): string {
 function decodeJwtPayload(token: string): Record<string, unknown> {
   const parts = token.split(".");
   if (parts.length !== 3) throw new Error("not a 3-part JWT");
-  return JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as Record<string, unknown>;
+  return extJsonParse(Buffer.from(parts[1], "base64url").toString("utf8")) as Record<string, unknown>;
 }
 
 const pkceVerifier = randomBytes(32).toString("base64url");
@@ -200,7 +200,7 @@ describe("row 16 — oauth token success-path live proof", () => {
     const reg = await manualFetch(`${BASE_URL}/mcp/oauth/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      body: extJsonStringify({
         redirect_uris: [CLIENT_REDIRECT],
         client_name: `R16 Probe ${RUN}`,
       }),
@@ -208,7 +208,7 @@ describe("row 16 — oauth token success-path live proof", () => {
     if (reg.status !== 201) {
       throw new Error(`DCR register failed ${reg.status}: ${(await reg.text()).slice(0, 200)}`);
     }
-    specClient = (await reg.json()) as { client_id: string; client_secret: string };
+    specClient = extJsonParse(await reg.text()) as { client_id: string; client_secret: string };
   }, 60_000);
 
   afterAll(async () => {
@@ -217,7 +217,7 @@ describe("row 16 — oauth token success-path live proof", () => {
         await manualFetch(`${BASE_URL}/mcp/oauth/register/${specClient.client_id}`, {
           method: "DELETE",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ client_secret: specClient.client_secret }),
+          body: extJsonStringify({ client_secret: specClient.client_secret }),
         }).catch(() => {});
       }
       if (idp && probeUserCreated) await deleteProbeUser(idp);
@@ -323,7 +323,7 @@ describe("row 16 — oauth token success-path live proof", () => {
     const loginRes = await fetch(loginUrl.toString(), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      body: extJsonStringify({
         type: "code",
         application: "primebrick-api",
         organization: idp!.org,
@@ -332,9 +332,9 @@ describe("row 16 — oauth token success-path live proof", () => {
       }),
       redirect: "manual",
     });
-    const loginBody = (await loginRes.json()) as Record<string, unknown>;
+    const loginBody = extJsonParse(await loginRes.text()) as Record<string, unknown>;
     if (loginBody.status !== "ok") {
-      console.warn(`[r16-diag] casdoor code-login failed: ${JSON.stringify(loginBody).slice(0, 400)}`);
+      console.warn(`[r16-diag] casdoor code-login failed: ${extJsonStringify(loginBody).slice(0, 400)}`);
     }
     expect(loginBody.status).toBe("ok");
     const code = loginBody.data as string;
@@ -368,16 +368,16 @@ describe("row 16 — oauth token success-path live proof", () => {
       }).toString(),
     });
     expect(tokenRes.status).toBe(200);
-    const tokens = (await tokenRes.json()) as Record<string, unknown>;
+    const tokens = extJsonParse(await tokenRes.text()) as Record<string, unknown>;
     expect(typeof tokens.access_token).toBe("string");
     expect(tokens.token_type).toBe("Bearer");
-    expect(typeof tokens.expires_in).toBe("number");
+    expect(typeof tokens.expires_in).toBe("bigint"); // ext-json truth: integers decode as bigint — still pins numeric-ness (never a string)
     expect(typeof tokens.refresh_token).toBe("string");
 
     // ─── contract 4: identity — the JWT subject is the probe user ───────────
     const payload = decodeJwtPayload(tokens.access_token as string);
     expect(payload.name ?? payload.sub).toBeTruthy();
-    expect(JSON.stringify(payload)).toContain(PROBE_USERNAME);
+    expect(extJsonStringify(payload)).toContain(PROBE_USERNAME);
     console.warn(
       `[r16-evidence] real Casdoor JWT through the BE proxy — iss=${payload.iss} sub=${String(payload.sub).slice(0, 8)}… name=${payload.name} ` +
         `token_type=${tokens.token_type} expires_in=${tokens.expires_in} refresh_present=${typeof tokens.refresh_token === "string"} ` +
@@ -398,7 +398,7 @@ describe("row 16 — oauth token success-path live proof", () => {
       }).toString(),
     });
     expect(replay.status).toBeGreaterThanOrEqual(400);
-    const replayBody = (await replay.json()) as Record<string, unknown>;
+    const replayBody = extJsonParse(await replay.text()) as Record<string, unknown>;
     expect(typeof replayBody.error).toBe("string");
     expect(replayBody.access_token).toBeUndefined();
 
@@ -414,7 +414,7 @@ describe("row 16 — oauth token success-path live proof", () => {
       }).toString(),
     });
     expect(refresh.status).toBe(200);
-    const refreshed = (await refresh.json()) as Record<string, unknown>;
+    const refreshed = extJsonParse(await refresh.text()) as Record<string, unknown>;
     expect(typeof refreshed.access_token).toBe("string");
     expect(refreshed.access_token).not.toBe(tokens.access_token);
   }, 120_000);
