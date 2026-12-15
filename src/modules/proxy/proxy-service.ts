@@ -102,6 +102,29 @@ export function buildProxyRequestHeaders(req: Request): Record<string, string> {
   if (typeof clientUa === "string" && clientUa.length > 0) {
     headers["x-forwarded-user-agent"] = clientUa;
   }
+  // Self-authenticating traffic class (S3 SigV4 — ratified internal-perimeter
+  // security model): the signed material MUST survive the hop verbatim or
+  // signature verification is impossible by construction. Forwarded exactly
+  // as the client sent them: authorization (the signature itself), host
+  // (a signed header — canonical reconstruction depends on the exact value),
+  // and every x-amz-* header (x-amz-date, x-amz-content-sha256, signed
+  // user metadata). Scoped to marked requests only — never leaked into the
+  // sessioned traffic path.
+  if ((req as unknown as Record<string, unknown>).selfAuthenticating === true) {
+    const authz = req.headers["authorization"];
+    if (typeof authz === "string" && authz.length > 0) {
+      headers["authorization"] = authz;
+    }
+    const host = req.headers["host"];
+    if (typeof host === "string" && host.length > 0) {
+      headers["host"] = host;
+    }
+    for (const [name, value] of Object.entries(req.headers)) {
+      if (name.startsWith("x-amz-") && typeof value === "string" && value.length > 0) {
+        headers[name] = value;
+      }
+    }
+  }
   Object.assign(headers, backendIdentityHeaders());
   return headers;
 }
