@@ -114,6 +114,22 @@ export function buildProxyRequestHeaders(req: Request): Record<string, string> {
     const authz = req.headers["authorization"];
     if (typeof authz === "string" && authz.length > 0) {
       headers["authorization"] = authz;
+      // SignedHeaders-driven forwarding — empirically required: the modern AWS
+      // SDK signs headers WITHOUT the x-amz- prefix too (amz-sdk-invocation-id,
+      // amz-sdk-request — captured in the workspace verifier spec evidence).
+      // The client itself declares exactly which headers are signed: forward
+      // verbatim those and only those (plus x-amz-* for unsigned auxiliary
+      // metadata). Anything signed that the proxy strips makes verification
+      // impossible by construction.
+      const match = /SignedHeaders=([^,\s]+)/.exec(authz);
+      if (match) {
+        for (const name of match[1].split(";")) {
+          const value = req.headers[name.toLowerCase()];
+          if (typeof value === "string" && value.length > 0) {
+            headers[name.toLowerCase()] = value;
+          }
+        }
+      }
     }
     const host = req.headers["host"];
     if (typeof host === "string" && host.length > 0) {
