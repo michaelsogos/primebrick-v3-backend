@@ -439,7 +439,7 @@ export class MfaService extends DomainService<Record<string, unknown>> {
     const existing = await this.findActionAuthorizationByJti(jti);
     if (!existing) return;
     // Match by uuid — the row was just read by jti, equivalent and strict.
-    await this.svc.update(existing.uuid, {
+    await this.svcFor(MfaActionAuthorizationEntity).update(existing.uuid, {
       used_at: DAL_NOW,
       version: existing.version,
     });
