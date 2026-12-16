@@ -400,7 +400,11 @@ export class MfaService extends DomainService<Record<string, unknown>> {
     expires_at: Date;
   }): Promise<void> {
     // created_by/updated_by stamp via the resolved session actor.
-    await this.svc.create({
+    // Cross-entity door: `this.svc` is bound to UserMfaFactorEntity — writing
+    // through it routes the authorization payload at the wrong table (the
+    // ab61a9b consolidation regression). The authorization entity is the
+    // only correct target.
+    await this.svcFor(MfaActionAuthorizationEntity).create({
       jti: data.jti,
       user_profile_uuid: data.user_profile_uuid,
       action: data.action,
