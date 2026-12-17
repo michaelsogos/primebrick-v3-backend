@@ -174,6 +174,56 @@ describe("USER_LOCKED login-failure orchestration", () => {
     expect(publish).toHaveBeenCalledTimes(1);
   });
 
+  it("supplies the lockout duration from the IDP application-config channel when the message carries none", async () => {
+    const publish = vi.spyOn(NatsClient, "publish").mockResolvedValue(1n);
+    const mod = await import("../user-locked-events.js");
+    const emitted = await mod.emitUserLockedForLoginFailure(
+      {
+        attempted_username: "mario.rossi",
+        idp_org: "acme",
+        failure_reason: "you have 0 remaining chances",
+      },
+      { ...baseDeps, find_locked_minutes: async () => 15 },
+    );
+    expect(emitted).toBe(true);
+    const [, wire] = publish.mock.calls[0] as unknown as [string, Record<string, any>];
+    expect(wire.lockout.locked_minutes).toBe(15);
+  });
+
+  it("the inline message fact wins over the config channel when both are present", async () => {
+    const publish = vi.spyOn(NatsClient, "publish").mockResolvedValue(1n);
+    const mod = await import("../user-locked-events.js");
+    await mod.emitUserLockedForLoginFailure(
+      { attempted_username: "mario.rossi", idp_org: "acme", failure_reason: "too many times, locked for 5 minutes" },
+      { ...baseDeps, find_locked_minutes: async () => 15 },
+    );
+    const [, wire] = publish.mock.calls[0] as unknown as [string, Record<string, any>];
+    expect(wire.lockout.locked_minutes).toBe(5);
+  });
+
+  it("never fabricates minutes from non-positive config values — freeze-forever semantics stay unknown", async () => {
+    const publish = vi.spyOn(NatsClient, "publish").mockResolvedValue(1n);
+    const mod = await import("../user-locked-events.js");
+    await mod.emitUserLockedForLoginFailure(
+      { attempted_username: "mario.rossi", idp_org: "acme", failure_reason: "you have 0 remaining chances" },
+      { ...baseDeps, find_locked_minutes: async () => 0 },
+    );
+    const [, wire] = publish.mock.calls[0] as unknown as [string, Record<string, any>];
+    expect(wire.lockout.locked_minutes).toBeUndefined();
+  });
+
+  it("a failing config channel never blocks the security emission", async () => {
+    const publish = vi.spyOn(NatsClient, "publish").mockResolvedValue(1n);
+    const mod = await import("../user-locked-events.js");
+    const emitted = await mod.emitUserLockedForLoginFailure(
+      { attempted_username: "mario.rossi", idp_org: "acme", failure_reason: "you have 0 remaining chances" },
+      { ...baseDeps, find_locked_minutes: async () => { throw new Error("machine api down"); } },
+    );
+    expect(emitted).toBe(true);
+    const [, wire] = publish.mock.calls[0] as unknown as [string, Record<string, any>];
+    expect(wire.lockout.locked_minutes).toBeUndefined();
+  });
+
   it("does not emit mid-countdown — nonzero remaining chances is not the lockout yet", async () => {
     const publish = vi.spyOn(NatsClient, "publish").mockResolvedValue(1n);
     const mod = await import("../user-locked-events.js");

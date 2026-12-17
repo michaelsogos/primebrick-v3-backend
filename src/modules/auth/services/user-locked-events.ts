@@ -110,6 +110,11 @@ export interface UserLockedLoginFailureInput {
 export interface UserLockedLoginFailureDeps extends EmitUserLockedEventDeps {
   find_user: (attempted_username: string, idp_org: string) => Promise<EmitUserLockedEventInput["user"] | null>;
   find_ui_locale: (user_uuid: string) => Promise<unknown>;
+  /** IDP-side lockout duration facts — the application-config channel for
+   *  contracts (like this Casdoor) whose frozen message never carries the
+   *  duration inline. Best-effort: absent/failing means minutes stay out of
+   *  the payload, never blocks the security emission. */
+  find_locked_minutes?: () => Promise<number | undefined>;
 }
 
 export function parseUserLockedMinutes(failure_reason: string): number | undefined {
@@ -138,10 +143,23 @@ export async function emitUserLockedForLoginFailure(
   if (!user) return false;
   const preferred = await deps.find_ui_locale(user.uuid);
   const user_locale = typeof preferred === "string" && preferred.length > 0 ? preferred : undefined;
+  // Lockout duration facts: the inline message parse wins when the contract
+  // carries it; otherwise the IDP application-config channel (never blocks
+  // the emission, only positive durations are honest facts — zero/negative
+  // encode freeze-forever semantics this contract does not know).
+  let locked_minutes = parseUserLockedMinutes(input.failure_reason);
+  if (locked_minutes === undefined && deps.find_locked_minutes) {
+    try {
+      const fromConfig = await deps.find_locked_minutes();
+      if (typeof fromConfig === "number" && fromConfig > 0) locked_minutes = fromConfig;
+    } catch {
+      // best-effort facts channel — the security emission never depends on it
+    }
+  }
   return emitUserLockedEvent({
     user,
     attempted_username: input.attempted_username,
-    locked_minutes: parseUserLockedMinutes(input.failure_reason),
+    locked_minutes,
     user_locale,
     event_at: new Date().toISOString(),
     headers: input.headers,

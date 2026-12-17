@@ -121,6 +121,17 @@ export class AuthSessionService {
           find_user: (identity, org) => this.users.getByLoginIdentity(identity, org),
           find_ui_locale: async (userUuid) =>
             (await new UserPreferencesService().findByKey(userUuid, "ui_locale"))?.value,
+          // Lockout duration facts at the IDP source: this Casdoor's frozen
+          // message never carries the duration inline, but the grant
+          // application reports it — `failedSigninFrozenTime` on
+          // admin/primebrick-api (the OAuth-grant app, never the machine one —
+          // casdoor-integration.md). Onset-gated: one read per freeze window.
+          find_locked_minutes: async () => {
+            const client = await this.casdoor.getClient();
+            const app = await client?.getApplication("primebrick-api", "admin");
+            const minutes = Number(app?.failedSigninFrozenTime ?? 0);
+            return minutes > 0 ? minutes : undefined;
+          },
           acquire_onset: async (key, ttlMs) => {
             const port = getCachePort();
             if (!port) {
