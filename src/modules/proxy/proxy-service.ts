@@ -64,6 +64,10 @@ const FORWARDED_REQUEST_HEADERS = [
   "x-request-id",
   "accept-language",
   "x-client-session",
+  // Content negotiation is the client's own declaration — a transparent
+  // proxy never second-guesses it. Without this hop the upstream SSE
+  // Accept-guard (rpc-router) can never see the real client intent.
+  "accept",
 ] as const;
 
 /** Response headers forwarded US→FE (in addition to status + body). */
@@ -300,6 +304,49 @@ export async function proxyRequest(req: Request, res: Response): Promise<void> {
     }
 
     const response = await internalFetch(targetUrl, fetchOptions);
+
+    // Streaming branch (ai-module-vertical-stream D2): the upstream decides
+    // the nature of the response — `text/event-stream` means the route is
+    // streaming BY CONSTRUCTION (the US declares `streaming: "sse"`, and
+    // only such routes can ever emit this content type), so the proxy pipes
+    // chunk-per-chunk instead of buffering. The proxy stays dumb plumbing:
+    // it never knows which routes stream, it adapts to the response truth.
+    const upstreamContentType = response.headers.get("content-type") ?? "";
+    if (response.ok && upstreamContentType.startsWith("text/event-stream")) {
+      res.writeHead(response.status, {
+        "Content-Type": upstreamContentType,
+        "Cache-Control": response.headers.get("cache-control") ?? "no-cache, no-transform",
+        "X-Accel-Buffering": "no",
+        ...(response.headers.get("x-conversation-uuid")
+          ? { "X-Conversation-UUID": response.headers.get("x-conversation-uuid")! }
+          : {}),
+      });
+      if (!response.body) {
+        res.end();
+        return;
+      }
+      // Client disconnect must cancel the upstream stream — a disconnected
+      // user never keeps tokens burning. Cancelling the web stream reader is
+      // what propagates the teardown through undici to the US socket.
+      let clientGone = false;
+      req.on("close", () => {
+        clientGone = true;
+      });
+      try {
+        for await (const chunk of response.body) {
+          if (res.writableEnded || clientGone) break;
+          res.write(chunk);
+        }
+        if (clientGone) {
+          await response.body.cancel().catch(() => {});
+        }
+      } catch {
+        // Upstream aborted or socket died mid-stream — the stream simply ends.
+      }
+      if (!res.writableEnded) res.end();
+      return;
+    }
+
     const bodyBuf = Buffer.from(await response.arrayBuffer());
     const body = bodyBuf.toString("utf-8");
 
@@ -363,7 +410,7 @@ export async function proxyRequest(req: Request, res: Response): Promise<void> {
 
 /**
  * Resolve a service instance for the given service code.
- * Shared logic between proxyRequest and proxyRequestSse.
+ * Shared logic used by the proxy resolution flow.
  * Returns the chosen online instance or sends an RFC 7807 error and returns null.
  */
 async function resolveServiceInstance(
@@ -424,148 +471,4 @@ async function resolveServiceInstance(
   const instance = onlineInstances[counter % onlineInstances.length];
   rrCounters.set(serviceCode, counter + 1);
   return instance;
-}
-
-/**
- * Streaming proxy for SSE endpoints (e.g. /api/v1/ai/chat).
- *
- * Unlike proxyRequest, this does NOT buffer the response body — it pipes the
- * upstream ReadableStream directly to the Express Response, preserving SSE
- * chunk-by-chunk streaming. Required for the AI chat endpoint where the
- * orchestrator streams text-delta/tool-call/finish events as they happen.
- *
- * URL pattern: /api/v1/ai/* → {ai_base_url}/api/*
- * The service code is hardcoded to 'ai' (single AI microservice in v1).
- *
- * Abort handling: if the client disconnects, the upstream fetch is aborted
- * via AbortController so the orchestrator stops generating tokens.
- */
-export async function proxyRequestSse(req: Request, res: Response): Promise<void> {
-  // Hardcoded service code 'ai' — single AI microservice in v1.
-  // Future: support /api/v1/ai/:serviceCode/* for multi-AI deployments.
-  const serviceCode = "ai";
-
-  const instance = await resolveServiceInstance(serviceCode, res);
-  if (!instance) return; // error already sent
-
-  // Build target URL: {ai_base_url}{req.url} — the AI service exposes the
-  // same /api/v1/ai/* namespace the FE calls; the path is forwarded
-  // verbatim (no prefix rewriting).
-  const targetPath = req.url;
-  const targetUrl = new URL(targetPath, instance.base_url).toString();
-
-  // Serialize the resolved AuthUser into headers (GATEWAY-RESOLVED mode).
-  // Also forward the original Authorization header — the AI microservice
-  // forwards it to the BE MCP server as a Bearer token for tool calls.
-  let authHeaders: Record<string, string> = {};
-  if (req.user) {
-    const cfg = await getAuthConfig();
-    authHeaders = serializeAuthUserToHeaders(req.user, cfg);
-  }
-  const authHeader = req.headers.authorization;
-  if (authHeader) {
-    authHeaders["Authorization"] = Array.isArray(authHeader) ? authHeader[0] : authHeader;
-  }
-
-  // AbortController — aborts the upstream fetch if the client disconnects.
-  const controller = new AbortController();
-  req.on("close", () => {
-    if (!res.writableEnded) {
-      controller.abort();
-    }
-  });
-
-  try {
-    const fetchOptions: RequestInit = {
-      method: req.method,
-      headers: {
-        ...buildProxyRequestHeaders(req),
-        Accept: "text/event-stream, application/json",
-        ...authHeaders,
-      },
-      signal: controller.signal,
-    };
-
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      fetchOptions.body = extJsonStringify(req.body);
-    }
-
-    const response = await internalFetch(targetUrl, fetchOptions);
-
-    // Log non-2xx responses from the AI microservice.
-    if (!response.ok) {
-      // For errors, buffer the body (usually a small RFC 7807 JSON payload).
-      const body = await response.text();
-      let parsedBody: unknown = body;
-      try {
-        parsedBody = extJsonParse(body);
-      } catch {
-        // Body is not JSON — log as-is
-      }
-      logger.error(`${req.method} ${targetUrl} → non-OK response`, { tags: ["proxy", `${response.status}`],
-        service_code: serviceCode,
-        method: req.method,
-        path: req.url,
-        ai_response: parsedBody,
-      });
-
-      res.status(response.status);
-      const contentType = response.headers.get("content-type");
-      res.setHeader("Content-Type", contentType ?? "application/json");
-      res.send(body);
-      return;
-    }
-
-    // Success — stream the response body to the client without buffering.
-    const contentType = response.headers.get("content-type");
-    // X-Conversation-UUID rides the hop verbatim: the chat continuity
-    // contract lives in it — the service stamps it before streaming and the
-    // client echoes it on the next send. Dropping it here (fixed writeHead
-    // set) silently orphaned one conversation per user message.
-    const conversationUuid = response.headers.get("x-conversation-uuid");
-    res.writeHead(response.status, {
-      "Content-Type": contentType ?? "text/event-stream",
-      "Cache-Control": "no-cache",
-      Connection: "keep-alive",
-      "X-Accel-Buffering": "no", // disable proxy buffering (nginx etc.)
-      ...(conversationUuid ? { "X-Conversation-UUID": conversationUuid } : {}),
-    });
-
-    if (!response.body) {
-      res.end();
-      return;
-    }
-
-    // Pipe the upstream ReadableStream to the Express Response.
-    // Node 18+ Web Streams are async-iterable.
-    for await (const chunk of response.body) {
-      if (res.writableEnded) break;
-      res.write(chunk);
-    }
-    res.end();
-  } catch (err) {
-    if (controller.signal.aborted) {
-      // Client disconnected — not an error, just stop.
-      return;
-    }
-    logger.error(`Failed to reach ${targetUrl}:`, { tags: ["proxy"],
-      message: err instanceof Error ? err.message : String(err),
-      stack: err instanceof Error ? err.stack : undefined,
-      service_code: serviceCode,
-      target_url: targetUrl,
-    });
-    if (!res.headersSent) {
-      res.status(502).json({
-        type: "https://primebrick.io/errors/bad-gateway",
-        title: "Bad Gateway",
-        status: 502,
-        detail: `Microservice '${serviceCode}' is unreachable at ${instance.base_url}`,
-        internal_code: "BAD_GATEWAY",
-        severity: "HIGH",
-      });
-    } else {
-      // Headers already sent (streaming started) — we can only end the stream.
-      res.end();
-    }
-  }
 }
