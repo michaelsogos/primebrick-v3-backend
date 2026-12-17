@@ -6,7 +6,7 @@
  * rule (core infra db/idp/redis/nats gates health; llm is informational).
  */
 
-import { extJsonParse, NatsClient, logger, type HealthResponse } from "@primebrick/sdk";
+import { extJsonParse, NatsClient, logger, peekVaultSecrets, type HealthResponse } from "@primebrick/sdk";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
@@ -54,7 +54,11 @@ async function checkIdp(): Promise<HealthCheckResult> {
       const dbConfig = await getConfigEntriesService().loadAuthConfigOnly();
       casdoorEndpoint = dbConfig.idp_endpoint || casdoorEndpoint;
       clientId = dbConfig.idp_client_id || clientId;
-      clientSecret = dbConfig.idp_client_secret || clientSecret;
+      // vault-first (arch-vault-kms V2): post-migration the config rows are
+      // dead — secrets resolve from vault custody, same consumption pattern
+      // as DomainAuthConfigPort. The db fallback serves only the pre-migration
+      // transition window.
+      clientSecret = peekVaultSecrets()?.get("idp_client_secret") || dbConfig.idp_client_secret || clientSecret;
       orgName = dbConfig.idp_organization || orgName;
     } catch (error) {
       logger.warn("Could not load IDP configuration from database:", { tags: ["core"], error: error });
