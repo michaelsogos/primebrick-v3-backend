@@ -70,6 +70,7 @@ const MODULE_NAV: Record<string, ModuleNavWithPrefixes> = {
           { id: "migrations", label_key: "system.migrations.nav", href: "/system/settings/migrations", icon: "database-zap" },
           { id: "templates", label_key: "system.settings.tabs.templates", href: "/system/settings/templates", icon: "layout-template" },
           { id: "translations", label_key: "system.settings.tabs.translations", href: "/system/settings/translations", icon: "languages" },
+          { id: "custody", label_key: "system.settings.tabs.custody", href: "/system/settings/custody", icon: "vault" },
         ],
         // Full route census — every FE path this module owns, including
         // detail/create/param routes not deducible from nav links.
@@ -106,6 +107,7 @@ const MODULE_NAV: Record<string, ModuleNavWithPrefixes> = {
           { route: "/system/settings/translations", kind: "page" },
           { route: "/system/settings/migrations", kind: "page" },
           { route: "/system/settings/templates", kind: "page" },
+          { route: "/system/settings/custody", kind: "page" },
         ],
   },
 };
