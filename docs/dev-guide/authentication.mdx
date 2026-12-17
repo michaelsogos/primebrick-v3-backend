@@ -151,12 +151,44 @@ mandatory keys: there are no fallback defaults.
 |-----|---------------|---------|
 | `auth_mode` | always | `STANDALONE` (this API verifies the JWT itself via OIDC) or `GATEWAY` (trusted proxy injects identity headers) |
 | `auth_roles_path` | always | Dotted JWT path used to extract roles from any token shape (e.g. `roles`, `realm_access.roles`, `resource_access.<client>.roles`) |
-| `idp_type`, `idp_endpoint`, `idp_organization`, `idp_client_id`, `idp_client_secret` | IDP calls | Casdoor™ connection used by login, org sync, and user resolution |
-| `oidc_issuer_url`, `oidc_client_id`, `oidc_client_secret`, `oidc_audience` | `STANDALONE` | OIDC discovery + JWT signature/audience verification |
-| `service_client_shield_secret[_header]`, `gateway_public_secret[_header]`, `gateway_header_*` | `GATEWAY` | Shield secrets + the user-identity header names the gateway sets |
-| `enable_mfa`, `mfa_challenge_token_ttl_seconds`, `mfa_challenge_signing_secret` | MFA | TOTP enrollment + login/step-up challenge minting |
+| `idp_type`, `idp_endpoint`, `idp_organization`, `idp_client_id` | IDP calls | Casdoor™ connection used by login, org sync, and user resolution. `idp_client_secret` is **vault custody**, never config — see below |
+| `oidc_issuer_url`, `oidc_client_id`, `oidc_audience` | `STANDALONE` | OIDC discovery + JWT signature/audience verification. `oidc_client_secret` is **vault custody**, never config — see below |
+| `service_client_shield_secret[_header]`, `gateway_public_secret[_header]`, `gateway_header_*` | `GATEWAY` | Shield secrets + the user-identity header names the gateway sets. The secret VALUES are **vault custody** — see below |
+| `enable_mfa`, `mfa_challenge_token_ttl_seconds` | MFA | TOTP enrollment + login/step-up challenge minting. `mfa_challenge_signing_secret` is **vault custody** — see below |
 | `enable_webauthn`, `passkey_required`, `password_policy`, `invitation_expiry_days` | feature flags | Public auth config surfaced via `GET /api/v1/auth/config` |
 | `redis_url` | optional | MFA challenge stash cache; falls back to in-memory when absent |
+
+### Secret custody — the vault, never config (arch-vault-kms V2)
+
+Auth secrets are **never** stored in `config_entries`. They live sealed in
+`storage.vault_entries` (AES-256-GCM envelopes, mesh-custody DEKs) and are
+consumed through the SDK `VaultSecrets` loader — zero-DB hot path, fail-closed
+`require()` naming the key when missing. The boot wiring
+(`src/modules/secrets/config-vault.ts`) runs after NATS connect and:
+
+1. migrates any plaintext still found in config into custody and **erases it**
+   (hard delete — migration shape PIENA: keys never reappear in config);
+2. scrubs `system.config_entries_audit` deltas redact-in-place — the audit
+   event survives, the secret material dies;
+3. generates `mfa_challenge_signing_secret` and `notification_alert_secret`
+   fresh per installation (generate-pure — seeded values are never copied,
+   they were once committed in git and deserved death, not migration);
+4. enforces declarations — a required missing secret fails the boot loudly.
+
+Per-class behavior:
+
+| Class | Keys | Birth |
+|-------|------|-------|
+| operator copy | `oidc_client_secret`, `idp_client_secret` | `pnpm setup:casdoor` provisions Casdoor and writes them per-installation; the boot migration seals them |
+| generate-pure | `mfa_challenge_signing_secret`, `notification_alert_secret` | generated fresh at first boot, unique per installation |
+| conditional-live | shield/gateway secrets | present only in GATEWAY deployments; copy-if-present, absent in STANDALONE |
+
+Rotation of `idp_client_secret` converges the Casdoor machine client through
+the `vault.rotated` hint (the client instance is rebuilt — the secret lives
+inside it). The seed-purification patch means git carries **no** secret
+values: installations upgraded from plaintext-seeded versions keep working
+through the copy migration; installations that never rotated the public
+default secrets must re-run `pnpm setup:casdoor` — by design.
 
 ### GATEWAY mode contract
 
