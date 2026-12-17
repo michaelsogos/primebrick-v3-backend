@@ -436,7 +436,7 @@ export class ConfigEntriesService extends DomainService<
    */
   private async vaultHasKey(key: string): Promise<boolean> {
     try {
-      // standards-exempt: getPool — cross-service custody probe, infrastructure SQL (sanctioned seam)
+      // raw-query exemption via .devin/check-standards.json allowPaths — cross-service custody probe, infrastructure SQL (sanctioned seam)
       const res = await getPool().query(
         "select 1 from storage.vault_entries where key = $1 limit 1",
         [key],
