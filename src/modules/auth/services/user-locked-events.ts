@@ -117,11 +117,23 @@ export function parseUserLockedMinutes(failure_reason: string): number | undefin
   return match ? Number.parseInt(match[1]!, 10) : undefined;
 }
 
+/**
+ * Lockout detection on the IDP wire — empirically verified against the live
+ * Casdoor contract (auth_events failure_reason evidence, 2026-12-17): the
+ * frozen state answers `you have 0 remaining chances` — zero first appears on
+ * the locking attempt itself and persists across every attempt inside the
+ * freeze window, so the first zero IS the business onset. The legacy
+ * `too many times` marker stays for forward/backward contract drift.
+ */
+export function isUserLockedFailure(failure_reason: string): boolean {
+  return /too many times/i.test(failure_reason) || /you have 0 remaining chances/i.test(failure_reason);
+}
+
 export async function emitUserLockedForLoginFailure(
   input: UserLockedLoginFailureInput,
   deps: UserLockedLoginFailureDeps,
 ): Promise<boolean> {
-  if (!/too many times/i.test(input.failure_reason)) return false;
+  if (!isUserLockedFailure(input.failure_reason)) return false;
   const user = await deps.find_user(input.attempted_username, input.idp_org);
   if (!user) return false;
   const preferred = await deps.find_ui_locale(user.uuid);

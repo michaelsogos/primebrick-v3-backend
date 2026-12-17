@@ -159,6 +159,36 @@ describe("USER_LOCKED login-failure orchestration", () => {
     expect(wire.notification).toBeUndefined();
   });
 
+  it("emits on the empirically-observed Casdoor frozen contract — zero remaining chances", async () => {
+    const publish = vi.spyOn(NatsClient, "publish").mockResolvedValue(1n);
+    const mod = await import("../user-locked-events.js");
+    const emitted = await mod.emitUserLockedForLoginFailure(
+      {
+        attempted_username: "mario.rossi",
+        idp_org: "acme",
+        failure_reason: '{"error":"invalid_grant","error_description":"invalid username or password: password or code is incorrect, you have 0 remaining chances"}',
+      },
+      baseDeps,
+    );
+    expect(emitted).toBe(true);
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not emit mid-countdown — nonzero remaining chances is not the lockout yet", async () => {
+    const publish = vi.spyOn(NatsClient, "publish").mockResolvedValue(1n);
+    const mod = await import("../user-locked-events.js");
+    const emitted = await mod.emitUserLockedForLoginFailure(
+      {
+        attempted_username: "mario.rossi",
+        idp_org: "acme",
+        failure_reason: "invalid username or password: password or code is incorrect, you have 2 remaining chances",
+      },
+      baseDeps,
+    );
+    expect(emitted).toBe(false);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   it("does not resolve users or emit for non-lockout failures", async () => {
     const publish = vi.spyOn(NatsClient, "publish").mockResolvedValue(1n);
     const findUser = vi.fn(baseDeps.find_user);
