@@ -71,7 +71,10 @@ const FORWARDED_REQUEST_HEADERS = [
 // empty by definition and Express res.send would otherwise stamp length 0,
 // corrupting the one header HeadObject exists for. bodied responses carry the
 // same value either way (byte-exact passthrough), so this is never a regression.
-const FORWARDED_RESPONSE_HEADERS = ["content-type", "etag", "content-disposition", "content-length"] as const;
+// x-conversation-uuid: the ai chat continuity contract — a service-stamped
+// correlation header the client must echo back; dropping it in the hop
+// silently orphans one conversation per user message.
+const FORWARDED_RESPONSE_HEADERS = ["content-type", "etag", "content-disposition", "content-length", "x-conversation-uuid"] as const;
 
 /**
  * Build the outbound headers for a proxied request:
@@ -515,11 +518,17 @@ export async function proxyRequestSse(req: Request, res: Response): Promise<void
 
     // Success — stream the response body to the client without buffering.
     const contentType = response.headers.get("content-type");
+    // X-Conversation-UUID rides the hop verbatim: the chat continuity
+    // contract lives in it — the service stamps it before streaming and the
+    // client echoes it on the next send. Dropping it here (fixed writeHead
+    // set) silently orphaned one conversation per user message.
+    const conversationUuid = response.headers.get("x-conversation-uuid");
     res.writeHead(response.status, {
       "Content-Type": contentType ?? "text/event-stream",
       "Cache-Control": "no-cache",
       Connection: "keep-alive",
       "X-Accel-Buffering": "no", // disable proxy buffering (nginx etc.)
+      ...(conversationUuid ? { "X-Conversation-UUID": conversationUuid } : {}),
     });
 
     if (!response.body) {
