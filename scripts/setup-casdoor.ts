@@ -337,7 +337,7 @@ async function main(): Promise<void> {
   // bootstraps the dal-gateway exactly like src/index.ts (reads DATABASE_URL +
   // OWNED_SCHEMAS from src/db/owned-schemas.ts); runAsSystem() provides the ALS
   // actor scope the service layer requires outside HTTP requests.
-  const { initDal } = await import("../src/db/dal-gateway.js");
+  const { initDal, closeDal } = await import("../src/db/dal-gateway.js");
   const { runAsSystem } = await import("@primebrick/sdk");
   const { getConfigEntriesService } = await import(
     "../src/modules/auth/services/config-entries.service.js"
@@ -345,22 +345,40 @@ async function main(): Promise<void> {
   initDal();
   const configService = getConfigEntriesService();
 
+  // WIRING-MIRROR keys ONLY — their nature is mirroring casdoor's truth, so
+  // a repair re-run MUST refresh them (a re-provisioned casdoor invalidates
+  // the old wiring). POSTURE keys (enable_webauthn / passkey_required /
+  // enable_mfa / mfa_challenge_token_ttl_seconds) are deliberately ABSENT:
+  // they are config-owned truth — the seed patch owns the defaults, the
+  // operator owns runtime deviations, and a bootstrap/repair script must
+  // never clobber either. Lesson of the 2026-12-17 incident: a repair re-run
+  // silently flipped passkey_required false→true and the mandatory-enrollment
+  // enforcer blocked every dev user. Re-running this script is now idempotent
+  // by contract: same casdoor truth in, same wiring mirror out, nothing else.
   const configWrites: Array<[key: string, value: string]> = [
     ["oidc_client_id", pbClientId],
     ["oidc_client_secret", pbClientSecret],
     ["idp_client_id", liveClientId],
     ["idp_client_secret", liveClientSecret],
     ["idp_organization", ORG_NAME],
-    ["enable_webauthn", "true"],
-    ["passkey_required", "true"],
-    ["enable_mfa", "true"],
-    ["mfa_challenge_token_ttl_seconds", "300"],
   ];
+  // VAULT-CUSTODY AWARENESS (2026-12-17): the vault lane migrates secret
+  // config rows into custody and DELETES the plaintext rows at every boot —
+  // absence is the healthy end-state, never a migration gap. Mirror-write
+  // only rows that still exist (legacy pre-migration topology: fresh install
+  // before the first vault sweep — the write is what the sweep migrates).
+  // When the row is absent the secret is vault-custodied: nothing to write
+  // HERE because casdoor-side secrets are preserved across re-runs (never
+  // regenerated when present) — the vault entry stays correct by construction.
+  // If casdoor itself is ever re-provisioned (new secrets), refreshing
+  // vault-custodied material is the vault lane's re-provisioning path —
+  // never this script.
   await runAsSystem(async () => {
     for (const [key, value] of configWrites) {
       const row = await configService.findByKey(key);
       if (!row) {
-        throw new Error(`config_entries row "${key}" missing — run pnpm db:migrate first`);
+        console.log(`  ↳ ⏭️  "${key}" assente da config_entries — custody vault, mirror-write saltata per design`);
+        continue;
       }
       await configService.updateEntry(
         row.uuid,
@@ -382,10 +400,10 @@ async function main(): Promise<void> {
     const now = new Date();
     const insertRes = await pbPool.query(
       `INSERT INTO public.user_profiles
-       (uuid, idp_code, email, display_name, idp_org, idp_username, avatar_color, avatar_initials, is_active, is_admin, is_verified, email_verified, issuer, roles, last_synced_at, created_at, created_by, updated_at, updated_by, version)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, true, true, true, $9, $10, $11, $12, $13, $14, 1)
-       ON CONFLICT (idp_code) DO NOTHING
-       RETURNING id`,
+       (uuid, idp_code, email, display_name, idp_org, idp_username, avatar_color, avatar_initials, idp_is_admin, idp_is_verified, idp_email_verified, idp_issuer, roles, last_synced_at, created_at, created_by, updated_at, updated_by, version)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, true, true, $9, $10, $11, $12, $13, $14, $15, 1)
+       ON CONFLICT (idp_code) WHERE deleted_at IS NULL DO NOTHING
+       RETURNING uuid`,
       [newUuid, casdoorUserId, CASDOOR_ADMIN_EMAIL, "Primebrick Admin", casdoorOrg, casdoorUsername, defaultColor, initials,
        CASDOOR_ENDPOINT, JSON.stringify([ROLE_ADMINISTRATORS]), now, now, newUuid, now, newUuid]
     );
@@ -394,16 +412,18 @@ async function main(): Promise<void> {
       console.log("  ↳ ⚠️  User profile already present — skipped (idempotent re-run).");
     } else {
       console.log("  ↳ ✅ User profile created in Primebrick DB.");
-      const userId = insertRes.rows[0].id;
 
       // Insert audit record for user creation — only when the row was
       // actually inserted (a skipped conflict is not an INSERT event).
+      // Shape aligned to the live audit contract (entity_uuid-keyed, own
+      // uuid, changed_by free-text) — the pre-drift shape referenced columns
+      // (entity_id) and names (is_admin/is_verified) that no longer exist.
       await pbPool.query(
         `INSERT INTO public.user_profiles_audit
-         (entity_id, entity_uuid, action, changed_at, changed_by, version, delta)
+         (uuid, entity_uuid, action, changed_at, changed_by, version, delta)
          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
         [
-          userId,
+          crypto.randomUUID(),
           newUuid,
           "INSERT",
           now,
@@ -417,9 +437,9 @@ async function main(): Promise<void> {
             idp_username: { old: null, new: casdoorUsername },
             avatar_color: { old: null, new: defaultColor },
             avatar_initials: { old: null, new: initials },
-            is_admin: { old: null, new: true },
-            is_verified: { old: null, new: true },
-            email_verified: { old: null, new: true },
+            idp_is_admin: { old: null, new: true },
+            idp_is_verified: { old: null, new: true },
+            idp_email_verified: { old: null, new: true },
           })
         ]
       );
@@ -432,7 +452,16 @@ async function main(): Promise<void> {
     await pbPool.end();
   }
 
+  // Teardown — drain every substrate this process opened or the script
+  // never exits: a bootstrap that completes its writes but hangs forever is
+  // operationally indistinguishable from a crash in automation.
+  try {
+    await closeDal();
+  } catch {
+    // best-effort — the writes are already committed; the exit below is final.
+  }
   console.log("\n🏁 [COMPLETATO] Il sistema è allineato, sicuro e i token sono configurati a 1h e 24h.");
+  process.exit(0);
 }
 
 main().catch((err) => {
