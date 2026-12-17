@@ -14,7 +14,7 @@
  * must be called within an HTTP request context or `runAsSystem()`.
  */
 
-import { logger } from "@primebrick/sdk";
+import { logger, getVaultSecrets } from "@primebrick/sdk";
 import { createHash, randomBytes, randomInt, createHmac } from "crypto";
 import { runAsSystem, requireActor } from "@primebrick/sdk";
 
@@ -282,24 +282,11 @@ export class InvitationService extends DomainService<Record<string, unknown>> {
     return row.value;
   }
 
+  /** Vault custody ONLY (arch-vault-kms V2, generate-pure class) — same
+   *  shape as the mfa signing secret: boot-generated fresh material, the
+   *  write-back auto-generation is dead, fail-closed naming the key. */
   private async getNotificationAlertSecret(): Promise<string> {
-    const row = await this.configService.findByKey("notification_alert_secret");
-    if (row && row.value && row.value.trim() !== "") {
-      return row.value;
-    }
-    // Auto-generate a 32-byte hex secret. The key row may already exist with
-    // an empty value (seeded placeholder) — update it instead of inserting a
-    // duplicate, which would violate the unique constraint on `key`.
-    const secret = randomBytes(32).toString("hex");
-    if (row) {
-      await this.configService.updateEntry(row.uuid, { value: secret, version: row.version }, "system");
-    } else {
-      await this.configService.createEntry(
-        { key: "notification_alert_secret", value: secret, type: "secret" },
-        "system",
-      );
-    }
-    return secret;
+    return getVaultSecrets().require("notification_alert_secret");
   }
 
   // ─── Token + OTP generation ────────────────────────────────────────────────

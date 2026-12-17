@@ -22,10 +22,10 @@
  *   This service is stateless (no in-memory maps). All state is in PG or Casdoor.
  */
 
-import { createHmac, createHash, randomBytes, randomUUID } from "crypto";
+import { createHmac, createHash, randomUUID } from "crypto";
 import { SignJWT, jwtVerify, type JWTPayload } from "jose";
 
-import { runAsSystem } from "@primebrick/sdk";
+import { runAsSystem, getVaultSecrets } from "@primebrick/sdk";
 import { getCachePort } from "../../../cache/cache-port-holder.js";
 import { getAuthConfig } from "../config.js";
 import { getConfigEntriesService } from "./config-entries.service.js";
@@ -487,24 +487,15 @@ export class MfaService extends DomainService<Record<string, unknown>> {
   }
 
   /**
-   * Get the MFA challenge signing secret from the DB.
-   * Auto-generates a 32-byte hex secret if missing (same pattern as
-   * `notification_alert_secret` in invitation.service.ts).
+   * Get the MFA challenge signing secret — vault custody ONLY
+   * (arch-vault-kms V2, generate-pure class): the boot generates fresh
+   * material and seals it; the plaintext never lives in config and the
+   * write-back auto-generation that used to persist it here is dead.
+   * Fail-closed: a missing secret throws naming the key — a challenge
+   * signed with guesswork would be worse than no challenge.
    */
   private async getMfaChallengeSecret(): Promise<string> {
-    const svc = getConfigEntriesService();
-    let row = await svc.findByKey("mfa_challenge_signing_secret");
-    if (!row || !row.value || row.value.trim() === "") {
-      const secret = randomBytes(32).toString("hex");
-      // The verify endpoint is PUBLIC (no session context) — wrap in runAsSystem
-      // so the upsert's audit fields can be set.
-      await runAsSystem(() => svc.createEntry(
-        { key: "mfa_challenge_signing_secret", value: secret, type: "secret" },
-        "system",
-      ));
-      return secret;
-    }
-    return row.value;
+    return getVaultSecrets().require("mfa_challenge_signing_secret");
   }
 
   /**

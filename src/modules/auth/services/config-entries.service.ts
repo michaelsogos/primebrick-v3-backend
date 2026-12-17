@@ -348,10 +348,12 @@ export class ConfigEntriesService extends DomainService<
 
     // In GATEWAY mode, ALL gateway fields are mandatory — no fake defaults.
     if (mode === AuthMode.GATEWAY) {
+      // arch-vault-kms V2: shield SECRETS are no longer validated here —
+      // secrets are not config anymore (vault custody). Their availability
+      // enforcement is the vault declaration + the fail-closed rbac
+      // middleware at runtime. Only the non-secret gateway contract remains.
       const requiredGatewayFields = [
-        "service_client_shield_secret",
         "service_client_shield_secret_header",
-        "gateway_public_secret",
         "gateway_public_secret_header",
         "gateway_header_user_id",
         "gateway_header_email",
@@ -372,10 +374,12 @@ export class ConfigEntriesService extends DomainService<
 
     // In STANDALONE mode, OIDC fields are mandatory — no fake defaults.
     if (mode === AuthMode.STANDALONE) {
+      // arch-vault-kms V2: oidc_client_secret left this list — vault custody,
+      // not config. The secret fails closed at consumption (the OAuth
+      // exchange) and its custody is enforced by the vault boot declarations.
       const requiredOidcFields = [
         "oidc_issuer_url",
         "oidc_client_id",
-        "oidc_client_secret",
         "idp_type",
       ];
       for (const key of requiredOidcFields) {

@@ -339,6 +339,12 @@ async function startServiceLifecycle(): Promise<void> {
       const cfg = getAuthConfig();
       return { redis_url: cfg.redis_url, telemetry: getTelemetryShared(), ...getSecurityRateLimitShared() };
     });
+    // Config-secret vault (arch-vault-kms V2) — post-NATS (rotation hint
+    // subscription needs the broker), post-initCache (the mesh rendezvous is
+    // Redis, and initCacheFromConfig ran in the startup tasks before this
+    // lifecycle). Migration self-heals plaintext into custody at every boot.
+    const { bootConfigVault } = await import("./modules/secrets/config-vault.js");
+    await bootConfigVault();
     // Identity FIRST: the lifecycle subscriber publishes service.gateway_online
     // and internal routes serve shield-verified calls — every NATS publish
     // must already carry the BE's User-Agent identity.
