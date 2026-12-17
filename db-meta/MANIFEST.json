@@ -1,7 +1,7 @@
 {
   "version": 1,
   "key_id": "dev-micha-3",
-  "issued_at": "2026-12-17T19:50:29.563Z",
+  "issued_at": "2026-12-17T21:36:11.615Z",
   "patches": {
     "00000000000000_init_database": "e7021d5473d69bc024ff2d2ef205215fce2f4f1eca48042ab2acb5bc295b2819",
     "00000000000001_seed_translations_en_gb": "7573061d7dee10bb8a2eb89df0e7fdf0e415368ebad9159d60f06801af1be4c6",
@@ -122,7 +122,8 @@
     "20270104090000_i18n_anonymize_version_history": "2ed865d7905a10f5ec54b8537406b93b04b3a9e745f2d35858fb074876bfe482",
     "20270104120000_i18n_write_only_field_shield": "fc779c05e7fc0cf05f181a03bf133736a0cf95d46b7b982827acf3745ebcc3cc",
     "20270104130000_i18n_kms_custody": "0846617ca97fe52b43a95151e7dc0bdbb0e633bbcdbb12cc4eda664e2f9da5af",
-    "20270104130000_vault_birth_purification": "532652dee4a9364a3a3453ece8b6c9601b7207cd8e00738255cbb87d14a98f7e"
+    "20270104130000_vault_birth_purification": "532652dee4a9364a3a3453ece8b6c9601b7207cd8e00738255cbb87d14a98f7e",
+    "20270107100000_batch_c_cerebellum_i18n_completion": "20e4389d68881c6bb53842dcb4c6579a7829c2d9cab620309c367e51e9fd8aa0"
   },
-  "signature": "L4g/3IOniyco+oj4y48DeuxfLBL7x4PiVuKvyzNs60u+HyZbEy6qSu/8Z3sRkfbe3utEFAO538nR1uQPg/N8Ag=="
+  "signature": "Y4z9oy7qJ7RtVkbJS+vZdzHu9KFc/l3tIcN7tS3kY8QaU33ZWyfm1cNiVNz6DALz/Ci7lVlr+BkT8ZWBK7+xAw=="
 }

@@ -31,7 +31,8 @@
     },
     "raw-query": {
       "allowPaths": [
-        "http/entity-service.ts"
+        "http/entity-service.ts",
+        "modules/auth/services/config-entries.service.ts"
       ]
     },
     "ext-json": {
@@ -73,6 +74,11 @@
         "observability/telemetry.ts",
         "openapi/aggregated-router.ts",
         "openapi/aggregated-spec.ts"
+      ]
+    },
+    "getPool": {
+      "allowPaths": [
+        "modules/auth/services/config-entries.service.ts"
       ]
     }
   },
