@@ -27,9 +27,14 @@ import { deriveEntityActions, STANDARD_OPS } from "../entity-actions.js";
 
 // ─── Grammar tables ─────────────────────────────────────────────────────────
 
-const ROP_SUFFIXES = new Set(["read.single", "read.all", "read.audit", "export"]);
+// `own` is the ONLY_MINE qualifier (ai-module-vertical-stream D1): the actor
+// may perform the operation on rows they own (created_by = self), never on
+// others'. It combines with read/update/delete — never with bulk cardinality
+// (bulk-own is a meaningless shape: mass operations are never ownership
+// operations) and never with export/audit (those are compliance surfaces).
+const ROP_SUFFIXES = new Set(["read.single", "read.all", "read.audit", "read.own", "export"]);
 const WOP_ACTIONS = new Set(["create", "update", "delete", "restore", "duplicate"]);
-const WOP_QUALIFIERS = new Set(["single", "bulk"]);
+const WOP_QUALIFIERS = new Set(["single", "bulk", "own"]);
 
 /** Plural / legacy scopes that must never reappear in the catalog. */
 const BANNED_SCOPES = new Set([
