@@ -98,10 +98,10 @@ export function buildProxyRequestHeaders(req: Request): Record<string, string> {
   headers["x-forwarded-proto"] = req.protocol;
   if (req.hostname) headers["x-forwarded-host"] = req.hostname;
   // B11 service identity: the outbound User-Agent identifies the BE as the
-  // internal caller (registry-allowlisted); the original client UA is kept
-  // in x-forwarded-user-agent for US-side audit/observability. The client
-  // key is the BE's module config (`service_client_shield_key`), cached at startup by
-  // initBackendIdentity() — never an env var.
+  // internal caller; the original client UA is kept
+  // in x-forwarded-user-agent for US-side audit/observability. No key
+  // material ever rides the wire — trust on internal hops is
+  // proof-of-possession (arch-internal-trust-and-transports WP-5).
   const clientUa = req.headers["user-agent"];
   if (typeof clientUa === "string" && clientUa.length > 0) {
     headers["x-forwarded-user-agent"] = clientUa;
