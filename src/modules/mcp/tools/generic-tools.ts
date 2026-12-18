@@ -241,7 +241,16 @@ export function registerGenericTools(server: McpServer): void {
       description: m.description ?? "",
       input_schema:
         m.inputSchema instanceof z.ZodType
-          ? z.toJSONSchema(m.inputSchema)
+          ? // unrepresentable:'any' — several entity schemas carry
+            // `.transform(BigInt)` on the version field (optimistic
+            // concurrency) and z.toJSONSchema THROWS on transforms, which
+            // aborted the whole registration mid-way (measured 2026-12-18:
+            // the catalog stopped at tool 4 of 12 — the MCP server itself
+            // could never bootstrap a request). Degrading the transformed
+            // field to an untyped schema loses nothing operational: zod
+            // validation and the transform still run server-side, the JSON
+            // schema is documentation for the caller.
+            z.toJSONSchema(m.inputSchema, { unrepresentable: "any" })
           : { type: "object" },
       read_only: READ_ONLY_TOOLS.has(name),
     });
