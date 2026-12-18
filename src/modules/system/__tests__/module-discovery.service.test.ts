@@ -7,7 +7,7 @@ import { describe, it, expect, vi } from "vitest";
  *  - leaf keys are DERIVED from routes (`access.{ns}.{leaf}`), never
  *    declared — `create`/`[param]` collapse into their owning leaf
  *  - coverage is exact-or-wildcard only: a bare namespace grant
- *    (`access.system.job`) covers NOTHING — `access.system.job.*` covers
+ *    (`access.system.chancellor`) covers NOTHING — `access.system.chancellor.*` covers
  *    the module, `access.system.*` the whole app
  *  - module visibility is derived: ≥1 accessible leaf ⇒ module exists
  *  - no is_admin inheritance — access grants are always explicit
@@ -54,27 +54,27 @@ function svc(over: Record<string, unknown>) {
 const settingsRow = svc({ code: "settings", name: "Settings", is_reserved: true, is_default: true, icon: "settings" });
 
 const jobRow = svc({
-  code: "job",
+  code: "chancellor",
   name: "Job Handler",
   icon: "schedule",
   endpoints: {
     nav: {
-      route_prefixes: ["/system/job"],
-      access: "access.system.job",
+      route_prefixes: ["/system/chancellor"],
+      access: "access.system.chancellor",
       nav: [
-        { id: "schedules", label_key: "system.jobs.nav", href: "/system/job/job-schedules", icon: "schedule", default: true },
-        { id: "runs", label_key: "system.runs.nav", href: "/system/job/runs", icon: "list-checks" },
-        { id: "triggers", label_key: "system.jobs.nav_triggers", href: "/system/job/triggers", icon: "list-checks" },
+        { id: "schedules", label_key: "system.jobs.nav", href: "/system/chancellor/job-schedules", icon: "schedule", default: true },
+        { id: "runs", label_key: "system.runs.nav", href: "/system/chancellor/runs", icon: "list-checks" },
+        { id: "triggers", label_key: "system.jobs.nav_triggers", href: "/system/chancellor/triggers", icon: "list-checks" },
       ],
       routes: [
-        { route: "/system/job/job-schedules", kind: "list", entity: "job_schedule" },
-        { route: "/system/job/job-schedules/create", kind: "create", entity: "job_schedule" },
-        { route: "/system/job/runs", kind: "list", entity: "job_run" },
-        { route: "/system/job/triggers", kind: "list", entity: "job_trigger" },
-        { route: "/system/job/triggers/create", kind: "create", entity: "job_trigger" },
+        { route: "/system/chancellor/job-schedules", kind: "list", entity: "job_schedule" },
+        { route: "/system/chancellor/job-schedules/create", kind: "create", entity: "job_schedule" },
+        { route: "/system/chancellor/runs", kind: "list", entity: "job_run" },
+        { route: "/system/chancellor/triggers", kind: "list", entity: "job_trigger" },
+        { route: "/system/chancellor/triggers/create", kind: "create", entity: "job_trigger" },
       ],
       sheets: [
-        { key: "job.runDetail", component_url: "/svc/job/api/v1/module-assets/jobs-page.js" },
+        { key: "chancellor.runDetail", component_url: "/svc/chancellor/api/v1/module-assets/jobs-page.js" },
       ],
     },
   },
@@ -121,17 +121,17 @@ const list = (permissions: string[] = []) =>
 describe("ModuleDiscoveryService — derived-leaf access filtering", () => {
   it("a module wildcard covers every leaf — nav, routes, sheets whole", async () => {
     setup([jobRow]);
-    const { modules } = await list(["access.system.job.*"]);
+    const { modules } = await list(["access.system.chancellor.*"]);
     const job = modules[0];
     expect(job.nav?.map((l) => l.id)).toEqual(["schedules", "runs", "triggers"]);
     expect(job.routes?.map((r) => r.route)).toEqual([
-      "/system/job/job-schedules",
-      "/system/job/job-schedules/create",
-      "/system/job/runs",
-      "/system/job/triggers",
-      "/system/job/triggers/create",
+      "/system/chancellor/job-schedules",
+      "/system/chancellor/job-schedules/create",
+      "/system/chancellor/runs",
+      "/system/chancellor/triggers",
+      "/system/chancellor/triggers/create",
     ]);
-    expect(job.sheets?.map((s) => s.key)).toEqual(["job.runDetail"]);
+    expect(job.sheets?.map((s) => s.key)).toEqual(["chancellor.runDetail"]);
     // The default flag rides the nav item through the filter.
     expect((job.nav?.[0] as { default?: boolean }).default).toBe(true);
   });
@@ -141,7 +141,7 @@ describe("ModuleDiscoveryService — derived-leaf access filtering", () => {
     const { modules } = await list(["access.system.*"]);
     const ids = modules.map((m) => m.id);
     expect(ids).toContain("settings");
-    expect(ids).toContain("job");
+    expect(ids).toContain("chancellor");
     // crm is a different app root — present only as an inaccessible
     // reveal entry, never navigable.
     const crm = modules.find((m) => m.id === "crm");
@@ -150,20 +150,20 @@ describe("ModuleDiscoveryService — derived-leaf access filtering", () => {
 
   it("an exact leaf grant keeps only that leaf — module still visible", async () => {
     setup([jobRow]);
-    const { modules } = await list(["access.system.job.triggers"]);
+    const { modules } = await list(["access.system.chancellor.triggers"]);
     expect(modules).toHaveLength(1);
     const job = modules[0];
     expect(job.nav?.map((l) => l.id)).toEqual(["triggers"]);
     expect(job.routes?.map((r) => r.route)).toEqual([
-      "/system/job/triggers",
-      "/system/job/triggers/create", // create collapses into the triggers leaf
+      "/system/chancellor/triggers",
+      "/system/chancellor/triggers/create", // create collapses into the triggers leaf
     ]);
     expect(job.sheets).toEqual([]); // sheet key is its own leaf
   });
 
   it("a bare namespace grant covers NOTHING — the module stays only as an accessible:false reveal entry", async () => {
     setup([jobRow]);
-    const { modules } = await list(["access.system.job"]);
+    const { modules } = await list(["access.system.chancellor"]);
     expect(modules).toHaveLength(1);
     const job = modules[0];
     expect(job.accessible).toBe(false);
@@ -174,8 +174,8 @@ describe("ModuleDiscoveryService — derived-leaf access filtering", () => {
 
   it("a leaf grant in a sibling module does NOT leak — the sibling stays accessible:false", async () => {
     setup([settingsRow, jobRow]);
-    const { modules } = await list(["access.system.job.triggers"]);
-    expect(modules.map((m) => m.id)).toEqual(["settings", "job"]);
+    const { modules } = await list(["access.system.chancellor.triggers"]);
+    expect(modules.map((m) => m.id)).toEqual(["settings", "chancellor"]);
     expect(modules[0].accessible).toBe(false);
     expect(modules[1].accessible).toBeUndefined();
   });
@@ -197,31 +197,31 @@ describe("ModuleDiscoveryService — derived-leaf access filtering", () => {
 
   it("a leaf grant keeps the parent group header alive", async () => {
     const grouped = svc({
-      code: "job",
+      code: "chancellor",
       endpoints: {
         nav: {
-          route_prefixes: ["/system/job"],
-          access: "access.system.job",
+          route_prefixes: ["/system/chancellor"],
+          access: "access.system.chancellor",
           nav: [
             {
               kind: "group",
               id: "admin",
               label_key: "system.admin.nav",
               children: [
-                { id: "flags", label_key: "system.flags.nav", href: "/system/job/admin/flags", default: true },
-                { id: "quotas", label_key: "system.quotas.nav", href: "/system/job/admin/quotas" },
+                { id: "flags", label_key: "system.flags.nav", href: "/system/chancellor/admin/flags", default: true },
+                { id: "quotas", label_key: "system.quotas.nav", href: "/system/chancellor/admin/quotas" },
               ],
             },
           ],
           routes: [
-            { route: "/system/job/admin/flags", kind: "page" },
-            { route: "/system/job/admin/quotas", kind: "page" },
+            { route: "/system/chancellor/admin/flags", kind: "page" },
+            { route: "/system/chancellor/admin/quotas", kind: "page" },
           ],
         },
       },
     });
     setup([grouped]);
-    const { modules } = await list(["access.system.job.admin.flags"]);
+    const { modules } = await list(["access.system.chancellor.admin.flags"]);
     const admin = modules[0].nav?.[0] as { id?: string; children?: { id: string }[] } | undefined;
     // The parent href IS a leaf (flags) — covered → kept with only the
     // reachable child; the dropped sibling surfaces in nav_hidden.
@@ -230,40 +230,40 @@ describe("ModuleDiscoveryService — derived-leaf access filtering", () => {
     expect(modules[0].nav_hidden).toEqual([
       expect.objectContaining({
         id: "admin",
-        children: [expect.objectContaining({ id: "quotas", href: "/system/job/admin/quotas" })],
+        children: [expect.objectContaining({ id: "quotas", href: "/system/chancellor/admin/quotas" })],
       }),
     ]);
   });
 
   it("a sub-namespace wildcard covers a whole subtree", async () => {
     const grouped = svc({
-      code: "job",
+      code: "chancellor",
       endpoints: {
         nav: {
-          route_prefixes: ["/system/job"],
-          access: "access.system.job",
+          route_prefixes: ["/system/chancellor"],
+          access: "access.system.chancellor",
           nav: [
             {
               kind: "group",
               id: "admin",
               label_key: "system.admin.nav",
               children: [
-                { id: "flags", label_key: "system.flags.nav", href: "/system/job/admin/flags", default: true },
-                { id: "quotas", label_key: "system.quotas.nav", href: "/system/job/admin/quotas" },
+                { id: "flags", label_key: "system.flags.nav", href: "/system/chancellor/admin/flags", default: true },
+                { id: "quotas", label_key: "system.quotas.nav", href: "/system/chancellor/admin/quotas" },
               ],
             },
-            { id: "runs", label_key: "system.runs.nav", href: "/system/job/runs" },
+            { id: "runs", label_key: "system.runs.nav", href: "/system/chancellor/runs" },
           ],
           routes: [
-            { route: "/system/job/admin/flags", kind: "page" },
-            { route: "/system/job/admin/quotas", kind: "page" },
-            { route: "/system/job/runs", kind: "list", entity: "job_run" },
+            { route: "/system/chancellor/admin/flags", kind: "page" },
+            { route: "/system/chancellor/admin/quotas", kind: "page" },
+            { route: "/system/chancellor/runs", kind: "list", entity: "job_run" },
           ],
         },
       },
     });
     setup([grouped]);
-    const { modules } = await list(["access.system.job.admin.*"]);
+    const { modules } = await list(["access.system.chancellor.admin.*"]);
     const admin = modules[0].nav?.[0] as { id?: string; children?: { id: string }[] } | undefined;
     expect(admin?.children?.map((c) => c.id)).toEqual(["flags", "quotas"]);
     expect(modules[0].nav?.map((l) => l.id)).toEqual(["admin"]);
@@ -293,7 +293,7 @@ describe("ModuleDiscoveryService — derived-leaf access filtering", () => {
     const byId = new Map(modules.map((m) => [m.id, m]));
     expect(byId.get("emailsender")?.accessible).toBeUndefined(); // headless passes through
     expect(byId.get("settings")?.accessible).toBe(false);
-    expect(byId.get("job")?.accessible).toBe(false);
+    expect(byId.get("chancellor")?.accessible).toBe(false);
   });
 
   it("anonymous (no user) — declared modules are inaccessible, headless passes through", async () => {
@@ -302,31 +302,31 @@ describe("ModuleDiscoveryService — derived-leaf access filtering", () => {
     const byId = new Map(modules.map((m) => [m.id, m]));
     expect(byId.get("emailsender")?.accessible).toBeUndefined();
     expect(byId.get("settings")?.accessible).toBe(false);
-    expect(byId.get("job")?.accessible).toBe(false);
+    expect(byId.get("chancellor")?.accessible).toBe(false);
   });
 });
 
 describe("ModuleDiscoveryService — labels seed", () => {
   it("resolves every declared label_key — module, nav, hidden leaves, routes, sheets", async () => {
     const row = svc({
-      code: "job",
+      code: "chancellor",
       name: "Process Management",
       label_key: "system.module.name",
       endpoints: {
         nav: {
-          route_prefixes: ["/system/job"],
-          access: "access.system.job",
+          route_prefixes: ["/system/chancellor"],
+          access: "access.system.chancellor",
           nav: [
-            { id: "schedules", label_key: "system.jobs.nav", href: "/system/job/job-schedules", default: true },
-            { id: "rules", label_key: "system.rules.nav", href: "/system/job/triggers" },
+            { id: "schedules", label_key: "system.jobs.nav", href: "/system/chancellor/job-schedules", default: true },
+            { id: "rules", label_key: "system.rules.nav", href: "/system/chancellor/triggers" },
           ],
           routes: [
-            { route: "/system/job/job-schedules", kind: "list", label_key: "system.jobs.nav" },
-            { route: "/system/job/triggers", kind: "list", label_key: "system.rules.nav" },
-            { route: "/system/job/triggers/create", kind: "create", label_key: "system.rules.new" },
+            { route: "/system/chancellor/job-schedules", kind: "list", label_key: "system.jobs.nav" },
+            { route: "/system/chancellor/triggers", kind: "list", label_key: "system.rules.nav" },
+            { route: "/system/chancellor/triggers/create", kind: "create", label_key: "system.rules.new" },
           ],
           sheets: [
-            { key: "job.runDetail", component_url: "/svc/job/api/v1/module-assets/jobs-page.js", label_key: "system.run.sheet" },
+            { key: "chancellor.runDetail", component_url: "/svc/chancellor/api/v1/module-assets/jobs-page.js", label_key: "system.run.sheet" },
           ],
         },
       },
@@ -341,7 +341,7 @@ describe("ModuleDiscoveryService — labels seed", () => {
         "system.run.sheet": "Run detail",
       },
     });
-    const { labels } = await list(["access.system.job.triggers"]); // only 'triggers' survives the filter
+    const { labels } = await list(["access.system.chancellor.triggers"]); // only 'triggers' survives the filter
     expect(labels).toEqual({
       "system.module.name": "Process Management",
       "system.jobs.nav": "Schedules",
@@ -386,7 +386,7 @@ describe("ModuleDiscoveryService — labels seed", () => {
     setup([jobRow]);
     setupDicts({ system: { "system.jobs.nav": "Pianificazioni" } });
     const { labels } = await new ModuleDiscoveryService().list(
-      { permissions: new Set(["access.system.job.*"]) },
+      { permissions: new Set(["access.system.chancellor.*"]) },
       "it-IT",
     );
     expect(labels["system.jobs.nav"]).toBe("Pianificazioni");
@@ -396,7 +396,7 @@ describe("ModuleDiscoveryService — labels seed", () => {
   it("a missing key is omitted — the FE falls back (raw key / module name)", async () => {
     setup([jobRow]);
     setupDicts({ system: { "system.jobs.nav": "Schedules" } }); // runs/rules keys absent
-    const { labels } = await list(["access.system.job.*"]);
+    const { labels } = await list(["access.system.chancellor.*"]);
     expect(labels["system.jobs.nav"]).toBe("Schedules");
     expect(labels).not.toHaveProperty("system.runs.nav");
     expect(labels).not.toHaveProperty("system.rules.nav");
@@ -529,7 +529,7 @@ describe("ModuleDiscoveryService — icon materialization", () => {
 describe("ModuleDiscoveryService — entity ownership (endpoints.entities)", () => {
   it("serves endpoints.entities verbatim — the FE's entity→service source", async () => {
     const row = svc({
-      code: "job",
+      code: "chancellor",
       name: "Job Handler",
       endpoints: { entities: ["job_trigger", "job_schedule", "job_run"] },
     });
@@ -578,18 +578,18 @@ describe("ModuleDiscoveryService — entity ownership (endpoints.entities)", () 
 
 describe("ModuleDiscoveryService — recursive virtual-group access regression", () => {
   const recursiveJobRow = svc({
-    code: "job",
+    code: "chancellor",
     endpoints: {
       nav: {
-        route_prefixes: ["/system/job"],
-        access: "access.system.job",
+        route_prefixes: ["/system/chancellor"],
+        access: "access.system.chancellor",
         nav: [
           {
             kind: "group",
             id: "operations",
             label_key: "system.job_operations.nav",
             children: [
-              { id: "schedules", label_key: "system.jobs.nav", href: "/system/job/job-schedules", default: true },
+              { id: "schedules", label_key: "system.jobs.nav", href: "/system/chancellor/job-schedules", default: true },
             ],
           },
           {
@@ -597,29 +597,29 @@ describe("ModuleDiscoveryService — recursive virtual-group access regression",
             id: "settings",
             label_key: "system.job_settings.nav",
             children: [
-              { id: "sequences", label_key: "system.job_sequences.nav", href: "/system/job/settings/sequences" },
+              { id: "sequences", label_key: "system.job_sequences.nav", href: "/system/chancellor/settings/sequences" },
             ],
           },
         ],
         routes: [
-          { route: "/system/job/job-schedules", kind: "list", entity: "job_schedule" },
-          { route: "/system/job/settings/sequences", kind: "list", entity: "sequence" },
+          { route: "/system/chancellor/job-schedules", kind: "list", entity: "job_schedule" },
+          { route: "/system/chancellor/settings/sequences", kind: "list", entity: "sequence" },
         ],
       },
     },
   });
 
-  it("access.system.job.* exposes nested job settings under the job namespace", async () => {
+  it("access.system.chancellor.* exposes nested job settings under the job namespace", async () => {
     setup([recursiveJobRow]);
-    const { modules } = await list(["access.system.job.*"]);
+    const { modules } = await list(["access.system.chancellor.*"]);
     const settings = modules[0].nav?.find((l) => l.id === "settings") as { children?: { id: string }[] } | undefined;
     expect(settings?.children?.map((l) => l.id)).toEqual(["sequences"]);
-    expect(modules[0].routes?.map((r) => r.route)).toContain("/system/job/settings/sequences");
+    expect(modules[0].routes?.map((r) => r.route)).toContain("/system/chancellor/settings/sequences");
   });
 
   it("an exact job settings leaf grant sees only the nested job settings branch", async () => {
     setup([recursiveJobRow]);
-    const { modules } = await list(["access.system.job.settings.sequences"]);
+    const { modules } = await list(["access.system.chancellor.settings.sequences"]);
     const settings = modules[0].nav?.find((l) => l.id === "settings") as { children?: { id: string }[] } | undefined;
     expect(settings?.children?.map((l) => l.id)).toEqual(["sequences"]);
     expect(modules[0].nav?.some((l) => l.id === "operations")).toBe(false);
@@ -634,11 +634,11 @@ describe("ModuleDiscoveryService — recursive virtual-group access regression",
 
   it("nav_hidden is a recursive parallel forest preserving the denied leaf's real group position", async () => {
     setup([recursiveJobRow]);
-    const { modules } = await list(["access.system.job.job-schedules"]);
+    const { modules } = await list(["access.system.chancellor.job-schedules"]);
     expect(modules[0].nav_hidden).toEqual([
       expect.objectContaining({
         id: "settings",
-        children: [expect.objectContaining({ id: "sequences", href: "/system/job/settings/sequences" })],
+        children: [expect.objectContaining({ id: "sequences", href: "/system/chancellor/settings/sequences" })],
       }),
     ]);
   });

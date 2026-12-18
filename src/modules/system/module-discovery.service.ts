@@ -14,13 +14,13 @@
  * pipeline with entity RBAC but answers a different question: "does this
  * page exist for this user". Access keys are never declared by hand — the
  * module declaration carries its NAMESPACE (`endpoints.nav.access`, e.g.
- * `access.system.job`) and every leaf key is DERIVED from the owning
- * route (`/system/job/triggers` ⇒ `access.system.job.triggers`; `create` and
+ * `access.system.chancellor`) and every leaf key is DERIVED from the owning
+ * route (`/system/chancellor/triggers` ⇒ `access.system.chancellor.triggers`; `create` and
  * `[param]` subroutes collapse into their leaf; sheets key on
  * `access.{ns}.{name}`).
  *
  * Coverage is exact-or-wildcard only — a bare namespace grant
- * (`access.system.job`) covers nothing; `access.system.job.*` covers the
+ * (`access.system.chancellor`) covers nothing; `access.system.chancellor.*` covers the
  * whole module, `access.system.*` the whole app. `is_admin` implies
  * NOTHING on this axis — access grants are always explicit role grants.
  *
