@@ -19,6 +19,7 @@ import {
   PublicEntity,
   Index,
   Key,
+  Retention,
   Unique,
   type UUID,
 } from "@primebrick/dal-pg";
@@ -45,7 +46,18 @@ export class AuthEventEntity {
   @Column({ nullable: false })
   event_type: string;
 
-  /** When the event occurred. */
+  /**
+   * When the event occurred.
+   *
+   * Retention default — 12 months: authentication events are the security
+   * investigation surface, so they align with the platform-wide audit-trail
+   * standard (every `{table}_audit` lives 12 months). The window covers
+   * incident lookback and insider-misuse patterns, and stays well inside
+   * the strictest regulatory disposal bound the matrix maps (GLBA: disposal
+   * within 2 years). Deployers tune it with the governed override
+   * `retention_override_auth_events` — the platform default always yields.
+   */
+  @Retention("12 months")
   @Column({ nullable: false, jsType: "instant", defaultSql: "clock_timestamp()" })
   event_at: Date;
 
