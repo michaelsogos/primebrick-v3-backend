@@ -43,7 +43,7 @@ import { authCredentialedRoutes } from "./controllers/http/auth/auth-credentiale
 import { oauthPublicRoutes } from "./controllers/http/mcp/oauth-public.routes.js";
 import { refreshSecurityRateLimitConfig, getSecurityRateLimitShared } from "./modules/auth/security-rate-limit-config.js";
 import { readBackendVersion } from "./modules/system/health.service.js";
-import { shutdownTelemetry, flushLogsSync, mountPartitionMaintenanceJob, mountSequenceReviveJob } from "@primebrick/sdk";
+import { shutdownTelemetry, flushLogsSync, mountPartitionMaintenanceJob, mountSequenceReviveJob, snapshotCallables } from "@primebrick/sdk";
 import { makePartitionMaintenanceJob, makeSequenceReviveJob } from "@primebrick/dal-pg";
 import { ENTITY_REGISTRY } from "./domain/entities/registry.js";
 import { apiEndpointEntities, apiEventEmissions } from "./modules/system/api-event-emissions.js";
@@ -377,6 +377,11 @@ async function startServiceLifecycle(): Promise<void> {
     // executor (the algorithm lives once in dal-pg).
     const reviveJob = makeSequenceReviveJob();
     if (reviveJob.needed) await mountSequenceReviveJob(reviveJob);
+    // Post-mounts re-enrollment: the callable census only exists now —
+    // the BE never broadcasts service.register (it owns the registry), so
+    // this row is the ONLY path chancellor's catalog can ever learn the
+    // api callables from (cold census + negative-lookup re-fetch).
+    await enrollServiceRegistryIdentity();
     staleJob.start();
   } catch (err) {
     logger.warn(
@@ -408,12 +413,19 @@ async function enrollBackendIdentity(): Promise<void> {
  */
 async function enrollServiceRegistryIdentity(): Promise<void> {
   const emits = apiEventEmissions();
+  const endpoints: Record<string, unknown> = {
+    events: { emits },
+    entities: apiEndpointEntities(emits),
+  };
+  // Callable census rides along once the system-job mounts have recorded
+  // their routes — same double-register doctrine as createMicroservice:
+  // the first enrollment (pre-mounts) carries no key, the post-mounts
+  // re-enrollment adds it and the drift corrector updates the row once.
+  const callables = snapshotCallables();
+  if (callables.length > 0) endpoints["callables"] = { callables };
   const outcome = await new ServiceRegistryService().enrollApiGatewayRow(
     detectPackageIdentity(),
-    {
-      events: { emits },
-      entities: apiEndpointEntities(emits),
-    },
+    endpoints,
   );
   logger.info(`service_registry self-enrollment (api): ${outcome}`, { tags: ["core"] });
 }

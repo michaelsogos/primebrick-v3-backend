@@ -69,7 +69,7 @@ export async function startInternalRequestRoutes(): Promise<void> {
           if (census === "callables") {
             const rows = await serviceSvc.findAll();
             return rows
-              .filter((r) => r.status === "online" && r.is_enabled !== false)
+              .filter((r) => (r.status === "online" || r.is_reserved === true) && r.is_enabled !== false)
               .map((r) => ({
                 service_code: r.code,
                 callables: (r.endpoints?.["callables"] as { callables?: unknown[] } | undefined)?.callables ?? [],
@@ -78,7 +78,7 @@ export async function startInternalRequestRoutes(): Promise<void> {
           if (census === "events") {
             const rows = await serviceSvc.findAll();
             return rows
-              .filter((r) => r.status === "online" && r.is_enabled !== false)
+              .filter((r) => (r.status === "online" || r.is_reserved === true) && r.is_enabled !== false)
               .map((r) => ({
                 service_code: r.code,
                 emits: (r.endpoints?.["events"] as { emits?: unknown[] } | undefined)?.emits ?? [],
@@ -88,7 +88,7 @@ export async function startInternalRequestRoutes(): Promise<void> {
             const rows = await serviceSvc.findAll();
             return rows.filter(
               (r) =>
-                r.status === "online" &&
+                (r.status === "online" || r.is_reserved === true) &&
                 r.is_enabled !== false &&
                 Array.isArray(r.capabilities) &&
                 r.capabilities.includes(capability),
