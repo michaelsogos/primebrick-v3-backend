@@ -776,7 +776,7 @@ export function registerGenericTools(server: McpServer): void {
       const results = await proxyToMicroservice(
         authInfo,
         "POST",
-        "/svc/ai/api/v1/system/docs/search",
+        "/svc/nimue/api/v1/system/docs/search",
         {
           embedding: args.embedding,
           keywords: args.keywords,
