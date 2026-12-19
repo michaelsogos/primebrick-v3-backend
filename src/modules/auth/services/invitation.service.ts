@@ -3,7 +3,7 @@
  *
  * Responsibilities:
  *   - Generate invitation tokens (SHA-256 hashed, never stored raw)
- *   - Send invitation emails via NATS → emailsender microservice
+ *   - Send invitation emails via NATS → herald microservice
  *   - Verify invitation tokens (check status + expiry)
  *   - Send + verify OTP codes (proves email ownership)
  *   - Complete onboarding (set password in Casdoor, mark COMPLETED)
@@ -379,7 +379,7 @@ export class InvitationService extends DomainService<Record<string, unknown>> {
       expires_at: expiresAt,
     });
 
-    // Send invitation email via NATS → emailsender
+    // Send invitation email via NATS → herald
     const frontendUrl = await this.getFrontendUrl();
     const welcomeLink = `${frontendUrl}/welcome#token=${token}`;
 
@@ -518,7 +518,7 @@ export class InvitationService extends DomainService<Record<string, unknown>> {
     const profileUuid = invitation.user_profile_uuid;
     const profile = await (await this.profiles()).getByUuid(profileUuid);
 
-    // Send OTP email via NATS → emailsender
+    // Send OTP email via NATS → herald
     await sendEmail({
       template_code: "otp_verification",
       language_iso: "en-US",

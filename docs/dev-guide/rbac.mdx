@@ -240,7 +240,7 @@ single source of truth. Entries follow a closed grammar — entity ops are
 `{scope}.{action}.{qualifier}` where `read` allows `single|all|audit` (+ the
 qualifier-free `{scope}.export`) and writes allow
 `{create|update|delete|restore|duplicate}.{single|bulk}`. Non-CRUD operations
-use the service-action form `{scope}.{verb}` (e.g. `emailsender.send`). The
+use the service-action form `{scope}.{verb}` (e.g. `herald.send`). The
 convention test (`src/http/__tests__/rbac-convention.test.ts`) rejects any
 permission outside this grammar.
 

@@ -6,7 +6,7 @@
  * - `MODULE_NAV` — static registry for BE-OWNED modules only: the reserved
  *   `settings` shell module. NEVER declare a service module's pages here —
  *   a module must present only its own nav; service modules (job,
- *   emailsender, crm, …) publish their nav via service registration.
+ *   herald, crm, …) publish their nav via service registration.
  * - `service_registry.endpoints.nav` — self-described nav published by a
  *   service in its `service.register` payload (see `navFromEndpoints`).
  *   This is the wiring that lets each module own its pages: the BE merges
