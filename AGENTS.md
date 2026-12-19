@@ -310,6 +310,14 @@ All endpoints are admin-only (`AUTHENTICATED_ADMIN`):
 - **Reserved rows** cannot change `type` or `type_config` (returns 403 with
   `internal_code: "reserved_config_type_cannot_change"`). Only `value` is
   updatable for reserved rows.
+- **Vault-custodied keys** are refused at construction on both create and
+  update (400, `internal_code: "VAULT_CUSTODIED_KEY"`): a key already living
+  in the vault can never be (re)written through config — consumers read the
+  vault, so the config write would be an inert plaintext resurrection the
+  boot sweep later destroys unmigrated. Write and rotate those secrets
+  through the vault surface (storage module → vault entries). The probe is
+  existence-based: a key not yet in the vault stays the legitimate
+  transitory birth path of fresh installs (arch-vault-kms V3).
 - **Non-reserved rows** allow `value`, `type`, and `type_config` updates.
 - **Delete and bulk-delete** require step-up MFA (X-MFA-Action-Authorization header).
 - **Secret values** are masked to `null` in API responses. An empty PUT body

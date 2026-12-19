@@ -88,35 +88,7 @@ export function authMfaRouter() {
    * authenticated yet — they just entered their password and got mfa_required.
    * On success, sets auth cookies (the Casdoor tokens were stashed server-side).
    */
-  const verifyLogin: RequestHandler = asyncHandler(async (req, res) => {
-    const body = req.body as z.infer<typeof MfaLoginVerifySchema>;
-    const result = await service.verifyAtLogin(
-      body.mfa_challenge_token,
-      body.factor_id,
-      body.code,
-      {
-        ip_address: (req.headers["x-forwarded-for"] as string) || req.ip,
-        user_agent: req.headers["user-agent"],
-      },
-    );
-    setAuthCookies(res as Response, result.tokens);
-    res.json({ success: true, user: buildUserFromClaims(result.claims as Record<string, any>) });
-  });
 
-  /**
-   * POST /api/v1/auth/mfa/challenge/refresh — swap a stale login challenge for
-   * a fresh one. PUBLIC (challenge-token gated). The FE calls this every time
-   * the OTP form is shown so the challenge is always fresh regardless of the
-   * original TTL. The old token's signature is verified (exp ignored) and the
-   * server-side token stash is moved to the new challenge's jti. If the stash
-   * is already gone (consumed or TTL'd) → 401, and the FE must fall back to
-   * password login.
-   */
-  const refreshChallenge: RequestHandler = asyncHandler(async (req, res) => {
-    const body = req.body as z.infer<typeof MfaChallengeRefreshSchema>;
-    const result = await service.refreshLoginChallenge(body.mfa_challenge_token);
-    res.json({ success: true, ...result });
-  });
 
   /**
    * POST /api/v1/auth/mfa/step-up/initiate — start a step-up MFA challenge.
@@ -184,20 +156,6 @@ export function authMfaRouter() {
       path: "/api/v1/auth/mfa/factors/:uuid",
       permission: rbacHandler([Permission.AUTHENTICATED_USER]),
       handler: deleteFactor,
-    },
-    {
-      method: "post",
-      path: "/api/v1/auth/mfa/verify",
-      permission: rbacHandler([Permission.PUBLIC]),
-      middlewares: [validateBody(MfaLoginVerifySchema)],
-      handler: verifyLogin,
-    },
-    {
-      method: "post",
-      path: "/api/v1/auth/mfa/challenge/refresh",
-      permission: rbacHandler([Permission.PUBLIC]),
-      middlewares: [validateBody(MfaChallengeRefreshSchema)],
-      handler: refreshChallenge,
     },
     {
       method: "post",

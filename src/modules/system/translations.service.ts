@@ -250,6 +250,14 @@ export class TranslationsService {
   private serviceEntities: Map<string, TranslationEntityCtor> | null = null;
 
   /**
+   * Enrollment-time entities keyed by module code. Unlike
+   * `serviceEntities`, these are synthesized without consulting
+   * `service_registry`: service.register must inspect the schema before
+   * the first registry row exists.
+   */
+  private enrollmentEntities = new Map<string, TranslationEntityCtor>();
+
+  /**
    * Discover translation entities for registered services. Refreshes lazily:
    * a service that registers after the first discovery is picked up on the
    * next unknown-module resolve (see {@link resolveEntity}).
@@ -307,6 +315,51 @@ export class TranslationsService {
     language: string,
   ): Promise<CacheEntry<I18nDict>> {
     const entity = await this.resolveEntity(moduleCode);
+    return this.readI18nDict(entity, moduleCode, language);
+  }
+
+  /**
+   * Enrollment-time targeted translation read for service.register.
+   * Registered-service resolution cannot be used here because enrollment
+   * happens BEFORE the first service_registry row is persisted. The read is
+   * deliberately key-targeted and uncached: registration has a bounded NATS
+   * ack budget, while seed patches/manual SQL bypass cache invalidation.
+   */
+  async findTranslationValuesForEnrollment(
+    moduleCode: string,
+    keys: readonly string[],
+    languages: readonly string[],
+  ): Promise<{ key: string; language: string; value: string }[]> {
+    if (keys.length === 0 || languages.length === 0) return [];
+    const code = moduleCode.toLowerCase();
+    let entity = MODULE_ENTITIES[code] ?? this.enrollmentEntities.get(code);
+    if (!entity) {
+      const cls = class extends TranslationEntityBase {} as unknown as TranslationEntityCtor;
+      Entity("translations", code)(cls as unknown as Function);
+      this.enrollmentEntities.set(code, cls);
+      entity = cls;
+    }
+    return (await getDal().findAll(
+      entity,
+      [
+        Project.field(field(entity, "key")),
+        Project.field(field(entity, "language")),
+        Project.field(field(entity, "value")),
+      ],
+      {
+        filters: [
+          Filter.fieldValue(field(entity, "key"), "IN", [...keys]),
+          Filter.fieldValue(field(entity, "language"), "IN", [...languages]),
+        ],
+      },
+    )) as { key: string; language: string; value: string }[];
+  }
+
+  private async readI18nDict(
+    entity: TranslationEntityCtor,
+    moduleCode: string,
+    language: string,
+  ): Promise<CacheEntry<I18nDict>> {
     const schema = schemaOf(entity);
     const cache = this.getCache(schema);
 

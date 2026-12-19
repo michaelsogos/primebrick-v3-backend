@@ -4,6 +4,8 @@
     "collaboration",
     "modules",
     "security-and-mfa",
+    "data-protection",
+    "key-custody",
     "generated/users",
     "generated/users-create",
     "generated/users-edit",

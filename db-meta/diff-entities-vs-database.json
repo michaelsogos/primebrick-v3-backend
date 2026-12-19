@@ -1,7 +1,24 @@
 {
   "version": 2,
-  "generatedAt": "2026-11-26T16:36:07.641Z",
+  "generatedAt": "2026-12-11T12:04:06.630Z",
   "onlyInEntityTables": [],
   "onlyInDatabaseTables": [],
-  "tables": {}
+  "tables": {
+    "public.service_registry": {
+      "onlyInEntityColumns": [
+        "licensing"
+      ],
+      "onlyInDatabaseColumns": [],
+      "likelyRenames": [],
+      "typeMismatches": [],
+      "nullabilityMismatches": [],
+      "defaultMismatches": [],
+      "onlyInEntityIndexes": [],
+      "onlyInDatabaseIndexes": [],
+      "indexMismatches": [],
+      "onlyInEntityForeignKeys": [],
+      "onlyInDatabaseForeignKeys": [],
+      "foreignKeyMismatches": []
+    }
+  }
 }

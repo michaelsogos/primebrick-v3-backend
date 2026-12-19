@@ -11,7 +11,6 @@
  * - DomainApiKeyPort: looks up API keys by hash from `api_keys` table
  */
 
-import { logger } from "@primebrick/sdk";
 import {
   type AuthConfig,
   type AuthConfigPort,
@@ -22,6 +21,8 @@ import {
   type ApiKeyRecord,
   type ResolveInput,
   AuthMode,
+  logger,
+  peekVaultSecrets,
 } from "@primebrick/sdk";
 import { getConfigEntriesService } from "./services/config-entries.service.js";
 // `getUserService` is imported dynamically inside `resolveInternalUuid` —
@@ -45,20 +46,24 @@ const ROLE_MAPPINGS_TTL_MS = 5 * 60 * 1000; // 5 min
 export class DomainAuthConfigPort implements AuthConfigPort {
   async load(): Promise<AuthConfig> {
     const db = await getConfigEntriesService().loadAuthConfigOnly();
+    // vault-first (arch-vault-kms V2): post-migration the config rows are
+    // dead — secrets resolve from vault custody. The db fallback serves only
+    // the pre-migration transition window inside the migration boot itself.
+    const vault = peekVaultSecrets();
     return {
       mode: db.auth_mode as AuthMode,
       roles_path: db.auth_roles_path!,
       oidc: {
         issuer_url: db.oidc_issuer_url,
         client_id: db.oidc_client_id,
-        client_secret: db.oidc_client_secret,
+        client_secret: vault?.get("oidc_client_secret") ?? db.oidc_client_secret,
         audience: db.oidc_audience,
         idp_type: db.idp_type,
       },
       gateway: {
-        secret: db.service_client_shield_secret,
+        secret: vault?.get("service_client_shield_secret") ?? db.service_client_shield_secret,
         secret_header_name: db.service_client_shield_secret_header,
-        public_secret: db.gateway_public_secret,
+        public_secret: vault?.get("gateway_public_secret") ?? db.gateway_public_secret,
         public_secret_header_name: db.gateway_public_secret_header,
         headers: {
           user_id: db.gateway_header_user_id,

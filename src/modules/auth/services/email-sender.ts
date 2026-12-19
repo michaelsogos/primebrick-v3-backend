@@ -1,8 +1,8 @@
 /**
- * Email sender helper — publishes email send requests to the emailsender
+ * Email sender helper — publishes email send requests to the herald
  * microservice via NATS.
  *
- * The emailsender microservice subscribes to `emailsender.send` and handles
+ * Herald subscribes to `herald.send.email` (the human door) and handles
  * template rendering + Brevo API delivery. This helper is fire-and-forget:
  * it publishes the request and does NOT wait for a response.
  *
@@ -23,7 +23,7 @@ export interface SendEmailParams {
 }
 
 /**
- * Publish an email send request to the emailsender microservice via NATS.
+ * Publish an email send request to the herald microservice via NATS.
  * Fire-and-forget — does not wait for delivery confirmation.
  */
 export async function sendEmail(params: SendEmailParams): Promise<void> {
@@ -35,24 +35,24 @@ export async function sendEmail(params: SendEmailParams): Promise<void> {
   }
 
   const request = {
-    requestId: randomUUID(),
-    templateCode: params.template_code,
-    languageIso: params.language_iso,
+    request_id: randomUUID(),
+    template_code: params.template_code,
+    language_iso: params.language_iso,
     to: params.to,
     variables: params.variables,
     // Audit metadata: the real session actor when the send was triggered
     // inside a request, else the service code. The authorizing identity on
     // the wire is the synthetic is_system user (service-initiated sends
     // have no acting user — governed by the is_system lane on the sealed fabric).
-    initiatedBy: getSession()?.actor ?? "primebrick-api",
+    initiated_by: getSession()?.actor ?? "primebrick-api",
   };
 
   try {
     const authHeaders = buildNatsAuthHeaders(
-      systemAuthUser(request.initiatedBy),
+      systemAuthUser(request.initiated_by),
       await getAuthConfig(),
     );
-    await NatsClient.publish("emailsender.send", request, authHeaders);
+    await NatsClient.publish("herald.send.email", request, authHeaders);
   } catch (err) {
     logger.error(
       `Failed to publish email send request to NATS (template: ${params.template_code}):`,

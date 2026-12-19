@@ -100,17 +100,10 @@ export function systemRouter() {
     "/api/v1/system/permissions",
     rbacHandler([Permission.AUTHENTICATED_USER]),
     asyncHandler(async (_req, res) => {
-      res.json(service.listPermissionsCatalog());
+      res.json(await service.listPermissionsCatalog());
     }),
   );
 
-  router.get(
-    "/api/v1/system/password-policy",
-    rbacHandler([Permission.PUBLIC]),
-    asyncHandler(async (_req, res) => {
-      res.json(await service.getPasswordPolicy());
-    }),
-  );
 
   router.get(
     "/api/v1/system/services",

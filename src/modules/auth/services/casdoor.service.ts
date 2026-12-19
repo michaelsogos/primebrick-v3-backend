@@ -22,13 +22,35 @@
  *   service returns `null` and logs a single warning (no spam on every call).
  */
 
-import { logger } from "@primebrick/sdk";
+import { logger, peekVaultSecrets } from "@primebrick/sdk";
 import { CasdoorApiClient } from "../casdoor-api-client.js";
 import { getAuthConfig } from "../config.js";
+
+/** Live instances — the rotation reset must reach every lazy singleton
+ *  (routers build their own); rebuilt lazily on next access. */
+const liveInstances = new Set<CasdoorService>();
+
+/** Rotation convergence (arch-vault-kms V2): idp_client_secret lives INSIDE
+ *  the built client instance — a vault rotation must rebuild it. Called by
+ *  the vault.rotated hint wiring in modules/secrets/config-vault.ts. */
+export function resetCasdoorClient(): void {
+  for (const instance of liveInstances) instance.reset();
+}
 
 export class CasdoorService {
   private client: CasdoorApiClient | null = null;
   private initialized = false;
+
+  constructor() {
+    liveInstances.add(this);
+  }
+
+  /** Drop the cached client — the next getClient() re-resolves the secret
+   *  from the vault (rotation convergence). */
+  reset(): void {
+    this.client = null;
+    this.initialized = false;
+  }
 
 
   /**
@@ -57,7 +79,10 @@ export class CasdoorService {
         svc.findByKey("idp_client_secret"),
       ]);
       const adminClientId = clientIdRow?.value;
-      const adminClientSecret = clientSecretRow?.value;
+      // vault-first (arch-vault-kms V2): post-migration the config row is
+      // dead — the vault is the custody of truth. The config fallback serves
+      // only the pre-migration transition window.
+      const adminClientSecret = peekVaultSecrets()?.get("idp_client_secret") ?? clientSecretRow?.value;
       if (!adminClientId || !adminClientSecret) {
         logger.warn("Admin credentials not configured; skipping Casdoor sync", { tags: ["casdoor"] });
         return null;

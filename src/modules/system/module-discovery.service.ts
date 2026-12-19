@@ -14,13 +14,13 @@
  * pipeline with entity RBAC but answers a different question: "does this
  * page exist for this user". Access keys are never declared by hand — the
  * module declaration carries its NAMESPACE (`endpoints.nav.access`, e.g.
- * `access.system.job`) and every leaf key is DERIVED from the owning
- * route (`/system/job/triggers` ⇒ `access.system.job.triggers`; `create` and
+ * `access.system.chancellor`) and every leaf key is DERIVED from the owning
+ * route (`/system/chancellor/triggers` ⇒ `access.system.chancellor.triggers`; `create` and
  * `[param]` subroutes collapse into their leaf; sheets key on
  * `access.{ns}.{name}`).
  *
  * Coverage is exact-or-wildcard only — a bare namespace grant
- * (`access.system.job`) covers nothing; `access.system.job.*` covers the
+ * (`access.system.chancellor`) covers nothing; `access.system.chancellor.*` covers the
  * whole module, `access.system.*` the whole app. `is_admin` implies
  * NOTHING on this axis — access grants are always explicit role grants.
  *
@@ -33,9 +33,13 @@
 import {
   accessLeafKey,
   accessSheetKey,
+  filterNavTree,
   isAccessGranted,
+  isNavGroup,
   keyNamespaceOf,
   type I18nDict,
+  type ModuleNavLink,
+  type ModuleNavNode,
 } from "@primebrick/sdk";
 
 import { DEFAULT_PAGE_ICON, defaultRouteIcon } from "@primebrick/sdk";
@@ -43,7 +47,6 @@ import { owningRoutePrefix, resolveModuleNavMeta } from "../module-nav-meta.js";
 import type {
   ModuleCallablesDecl,
   ModuleEventsDecl,
-  ModuleNavLink,
   ModuleSheetDecl,
   PageRouteDeclaration,
 } from "../module-nav-types.js";
@@ -71,14 +74,17 @@ export interface DiscoveredModule {
    * navigable (≥1 leaf survived). Headless services carry no flag.
    */
   accessible?: boolean;
-  nav?: ModuleNavLink[];
+  nav?: ModuleNavNode[];
   /**
-   * Flat list of the nav items the access filter DROPPED (declaration
-   * order) — the launcher's reveal switch renders them disabled. Never
-   * a navigation source: `nav` remains the only access-filtered
+   * Parallel RECURSIVE forest of the nav items the access filter dropped
+   * (2026-12 contract wave, parent B4): each denied leaf keeps the minimum
+   * ancestor group shells reconstructing its real path — never a flat
+   * append-only list. Hidden shells are hrefless structure; the FE merges
+   * the forests only under the reveal switch, hidden leaves stay disabled.
+   * Never a navigation source: `nav` remains the only access-filtered
    * document consumers may act on.
    */
-  nav_hidden?: ModuleNavLink[];
+  nav_hidden?: ModuleNavNode[];
   routes?: PageRouteDeclaration[];
   /** Remote sheet panels declared by the module — access-filtered like routes. */
   sheets?: ModuleSheetDecl[];
@@ -115,34 +121,25 @@ export interface DiscoveredModule {
   entities?: string[];
 }
 
-function filterNavLinks(
-  links: ModuleNavLink[],
+/**
+ * The recursive access filter — a thin composition over the core nav-tree
+ * algebra (2026-12 contract wave, parent B4): groups are hrefless structure
+ * and survive while at least one visible descendant leaf exists; denied
+ * leaves reconstruct in the parallel hidden forest with their ancestor
+ * shells. The ONLY leaf predicate is the derived access key — leaves whose
+ * key is underivable (no owning prefix) are open by the enrollment-validated
+ * contract. The legacy href-assuming walker is retired: it crashed live on
+ * the first recursive census (`undefined.startsWith`).
+ */
+function filterNavForest(
+  nodes: ModuleNavNode[],
   perms: readonly string[] | Set<string>,
   keyOf: (path: string) => string | undefined,
-  hidden: ModuleNavLink[],
-): ModuleNavLink[] {
-  const out: ModuleNavLink[] = [];
-  for (const link of links) {
-    const children = link.children?.length
-      ? filterNavLinks(link.children, perms, keyOf, hidden)
-      : undefined;
-    const key = keyOf(link.href);
-    const selfVisible = key === undefined || isAccessGranted(perms, key);
-    if (!selfVisible && !(children && children.length > 0)) {
-      // Fully dropped — surface the leaf for the launcher's reveal
-      // switch (a group parent contributes its own href; its dropped
-      // children pushed themselves above).
-      hidden.push({
-        id: link.id,
-        label_key: link.label_key,
-        href: link.href,
-        icon: link.icon,
-      });
-      continue;
-    }
-    out.push({ ...link, ...(children ? { children } : {}) });
-  }
-  return out;
+): { visible: ModuleNavNode[]; hidden: ModuleNavNode[] } {
+  return filterNavTree(nodes, (leaf) => {
+    const key = keyOf(leaf.href);
+    return key === undefined || isAccessGranted(perms, key);
+  });
 }
 
 /**
@@ -171,17 +168,23 @@ function materializeRouteIcons(
  * Only genuinely href-less containers keep whatever icon they declared.
  */
 function materializeNavIcons(
-  links: ModuleNavLink[],
+  nodes: ModuleNavNode[],
   iconByHref: ReadonlyMap<string, string>,
-): ModuleNavLink[] {
-  return links.map((l) => {
-    const withChildren = l.children?.length
-      ? { ...l, children: materializeNavIcons(l.children, iconByHref) }
-      : { ...l };
-    if (!l.href) return withChildren;
+  depth = 0,
+): ModuleNavNode[] {
+  return nodes.map((n) => {
+    if (isNavGroup(n)) {
+      // Groups are hrefless structure — authored icons always win. At the
+      // module-tree root (the launcher's second visual level) an unadorned
+      // group materializes the structural `box` convention at emission;
+      // deeper groups stay absent unless the module authors one.
+      const children = materializeNavIcons(n.children, iconByHref, depth + 1);
+      if (depth === 0 && !n.icon) return { ...n, icon: "box", children };
+      return { ...n, children };
+    }
     return {
-      ...withChildren,
-      icon: l.icon ?? iconByHref.get(l.href) ?? DEFAULT_PAGE_ICON,
+      ...n,
+      icon: n.icon ?? iconByHref.get(n.href) ?? DEFAULT_PAGE_ICON,
     };
   });
 }
@@ -193,28 +196,18 @@ function materializeNavIcons(
  * caller.
  */
 function collectLabelKeys(
-  meta: { nav?: ModuleNavLink[]; routes?: PageRouteDeclaration[]; sheets?: ModuleSheetDecl[] } | null | undefined,
+  meta: { nav?: ModuleNavNode[]; routes?: PageRouteDeclaration[]; sheets?: ModuleSheetDecl[] } | null | undefined,
   keys: Set<string>,
 ): void {
-  const walk = (links?: ModuleNavLink[]) => {
-    for (const l of links ?? []) {
-      if (l.label_key) keys.add(l.label_key);
-      walk(l.children);
+  const walk = (nodes?: ModuleNavNode[]) => {
+    for (const n of nodes ?? []) {
+      if (n.label_key) keys.add(n.label_key);
+      if (isNavGroup(n)) walk(n.children);
     }
   };
   walk(meta?.nav);
   for (const r of meta?.routes ?? []) if (r.label_key) keys.add(r.label_key);
   for (const s of meta?.sheets ?? []) if (s.label_key) keys.add(s.label_key);
-}
-
-/** A sibling block inside `endpoints.nav.siblings` (enrollment-validated). */
-interface NavSiblingDecl {
-  id: string;
-  label_key: string;
-  icon?: string;
-  route_prefixes: string[];
-  nav: ModuleNavLink[];
-  routes?: PageRouteDeclaration[];
 }
 
 export class ModuleDiscoveryService {
@@ -243,6 +236,14 @@ export class ModuleDiscoveryService {
 
     const modules: DiscoveredModule[] = [];
     const labelKeys = new Set<string>();
+    // Entity display-name construction (user-ratified 2027-01-02): the
+    // `<ns>.<table>.nav` seed is an OVERRIDE slot, never the default
+    // carrier — when it does not resolve, the label is composed by
+    // construction per language: a dict leaf is the bare entity plural,
+    // a list leaf is `{list_prefix} {plural}`. A seed whose value equals
+    // the composition is illegal redundancy; a genuinely drifting seed
+    // is valid authored and always wins.
+    const entityLabelComps: { label_key: string; plural_key: string; kind: string }[] = [];
     for (const s of services) {
       const meta = resolveModuleNavMeta(s.code, s.endpoints, s.part_of);
       if (s.label_key) labelKeys.add(s.label_key);
@@ -259,10 +260,11 @@ export class ModuleDiscoveryService {
         return px ? accessLeafKey(ns, path.slice(px.length)) : undefined;
       };
 
-      const hidden: ModuleNavLink[] = [];
-      const navFiltered = meta?.nav
-        ? filterNavLinks(meta.nav, perms, keyOf, hidden)
+      const filtered = meta?.nav
+        ? filterNavForest(meta.nav, perms, keyOf)
         : undefined;
+      const navFiltered = filtered?.visible;
+      const hidden = filtered?.hidden ?? [];
       const routes = materializeRouteIcons(
         meta?.routes?.filter((r) => {
           const key = keyOf(r.route);
@@ -282,6 +284,20 @@ export class ModuleDiscoveryService {
         ? materializeNavIcons(navFiltered, iconByHref)
         : undefined;
       const navHidden = materializeNavIcons(hidden, iconByHref);
+      // Composition inputs come from the DECLARED census, never the
+      // access-filtered one — a label is metadata, not surface.
+      const tns = s.code === "api" ? "system" : s.code.toLowerCase();
+      for (const r of meta?.routes ?? []) {
+        if ((r.kind === "list" || r.kind === "dict") && r.entity && r.label_key) {
+          entityLabelComps.push({
+            label_key: r.label_key,
+            plural_key: `${tns}.entities.${r.entity}.plural`,
+            kind: r.kind,
+          });
+          labelKeys.add(`${tns}.entities.${r.entity}.plural`);
+          if (r.kind === "list") labelKeys.add("app.nav.list_prefix");
+        }
+      }
       const sheets = meta?.sheets?.filter((sh) =>
         isAccessGranted(perms, accessSheetKey(ns ?? "", s.code, sh.key)),
       );
@@ -323,61 +339,40 @@ export class ModuleDiscoveryService {
         entities: s.endpoints?.["entities"] as string[] | undefined,
       });
 
-      // Siblings — second module nodes next to this service's module under
-      // the same root (e.g. CRM's "Impostazioni"). Declared inside
-      // `endpoints.nav.siblings` (validated at enrollment): each sibling is
-      // emitted as its own module `<code>-<id>` with `part_of` inherited,
-      // prefixes nested under the module's, and access keys derived under
-      // the `<moduleNs>.<id>` namespace (`access.crm.settings.*`).
-      const sibs =
-        ((s.endpoints?.["nav"] as Record<string, unknown> | undefined)?.[
-          "siblings"
-        ] as NavSiblingDecl[] | undefined) ?? [];
-      for (const sib of sibs) {
-        if (sib.label_key) labelKeys.add(sib.label_key);
-        collectLabelKeys(sib, labelKeys);
-        const sibNs = ns ? `${ns}.${sib.id}` : undefined;
-        const sibKeyOf = (path: string): string | undefined => {
-          if (!sibNs) return undefined;
-          const px = owningRoutePrefix(path, sib.route_prefixes);
-          return px ? accessLeafKey(sibNs, path.slice(px.length)) : undefined;
-        };
-        const sibHidden: ModuleNavLink[] = [];
-        const sibNavFiltered = filterNavLinks(sib.nav, perms, sibKeyOf, sibHidden);
-        const sibRoutes = materializeRouteIcons(
-          sib.routes?.filter((r) => {
-            const key = sibKeyOf(r.route);
-            return key === undefined || isAccessGranted(perms, key);
-          }),
-        );
-        const sibIconByHref = new Map(
-          (materializeRouteIcons(sib.routes) ?? []).map((r) => [
-            r.route,
-            r.icon ?? DEFAULT_PAGE_ICON,
-          ]),
-        );
-        const sibNav = materializeNavIcons(sibNavFiltered, sibIconByHref);
-        const sibNavHidden = materializeNavIcons(sibHidden, sibIconByHref);
-        const sibHasSurface = sibNav.length + (sibRoutes?.length ?? 0) > 0;
-        modules.push({
-          id: `${s.code.toLowerCase()}-${sib.id}`,
-          name: sib.id,
-          enabled: s.is_enabled,
-          icon: sib.icon ?? s.icon,
-          part_of: s.part_of,
-          route_prefixes: sib.route_prefixes,
-          label_key: sib.label_key,
-          // Virtual module — its i18n dict lives in the declaring service's
-          // translations schema (`crm.settings.*` → crm.translations).
-          translations_module: s.code.toLowerCase(),
-          ...(!sibHasSurface ? { accessible: false as const } : {}),
-          nav: sibNav,
-          nav_hidden: sibNavHidden.length > 0 ? sibNavHidden : undefined,
-          routes: sibRoutes,
-        });
-      }
+      // Legacy `endpoints.nav.siblings` blocks are RETIRED (2026-12 contract
+      // wave, parent B4): settings lives inside the owner module's recursive
+      // tree — `<code>-settings` is never emitted as a user-facing module,
+      // and the sibling translation special-casing dies with it. Registry
+      // rows still carrying the key are pre-wave artifacts; re-registration
+      // refreshes endpoints.nav with the recursive shape.
     }
-    return { modules, labels: await this.resolveLabels(labelKeys, lang) };
+    const labels = await this.resolveLabels(labelKeys, lang);
+    for (const comp of entityLabelComps) {
+      const plural = labels[comp.plural_key];
+      const prefix = labels["app.nav.list_prefix"];
+      const composed =
+        plural === undefined
+          ? undefined
+          : comp.kind === "dict"
+            ? plural
+            : prefix === undefined
+              ? undefined
+              : `${prefix} ${plural}`;
+      // Enforcement (user-ratified 2027-01-02): a seed equal to the composed
+      // default is ILLEGAL redundancy — it must be deleted, never carried.
+      // The mismatch surfaces here because this pass is the one place where
+      // both halves are already in hand; deletion migrations stay the fix.
+      if (composed !== undefined && labels[comp.label_key] === composed) {
+        console.error(
+          `[nav-labels] ILLEGAL redundant seed ${comp.label_key}: value equals the composed default — delete the seed, the construction owns it`,
+        );
+        continue;
+      }
+      if (labels[comp.label_key] !== undefined) continue;
+      if (composed === undefined) continue;
+      labels[comp.label_key] = composed;
+    }
+    return { modules, labels };
   }
 
   /**

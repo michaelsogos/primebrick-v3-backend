@@ -211,6 +211,74 @@ describe("ServiceLifecycleSubscriber", () => {
       const inserted = mockRepo.insert.mock.calls[0][0];
       expect(inserted).toHaveProperty("is_enabled", false);
     });
+
+    // Licensing self-declaration persistence — TURN J4b spec. A brick
+    // booting from a pack-time licensing-manifest.json declares its summary
+    // on service.register; the row must carry it verbatim so the operator
+    // can query it. Absence is honest (null), never a blocker, and every
+    // re-register refreshes the column to the latest artifact's truth.
+    describe("licensing persistence", () => {
+      const licensingSummary = {
+        self_license: "LicenseRef-Commercial-1.0",
+        state: "compliant-with-obligations",
+        deps_total: 3,
+        deps_violations: 0,
+        deps_asserted: 1,
+        obligations_count: 3,
+      };
+
+      it("register with licensing → insert row carries the summary verbatim (snake_case)", async () => {
+        const sub = new ServiceLifecycleSubscriber();
+        mockRepo.findByCode.mockResolvedValue(null);
+
+        await (sub as any).handleRegister(
+          makeRegisterPayload({ is_behind_scaler: true, licensing: licensingSummary } as any),
+        );
+
+        expect(mockRepo.insert).toHaveBeenCalledTimes(1);
+        const inserted = mockRepo.insert.mock.calls[0][0];
+        expect(inserted).toHaveProperty("licensing", licensingSummary);
+      });
+
+      it("re-register with a different licensing → update row carries the NEW summary (refresh semantics)", async () => {
+        const sub = new ServiceLifecycleSubscriber();
+        mockRepo.findByCode.mockResolvedValue({ code: "svc-a", status: "going_live" });
+        const updated = { ...licensingSummary, state: "compliant", obligations_count: 0 };
+
+        await (sub as any).handleRegister(
+          makeRegisterPayload({ is_behind_scaler: true, licensing: updated } as any),
+        );
+
+        expect(mockRepo.updateByCode).toHaveBeenCalledTimes(1);
+        const row = mockRepo.updateByCode.mock.calls[0][1];
+        expect(row).toHaveProperty("licensing", updated);
+      });
+
+      it("register without licensing → row carries licensing null, registration never blocked", async () => {
+        const sub = new ServiceLifecycleSubscriber();
+        mockRepo.findByCode.mockResolvedValue(null);
+
+        const result = await (sub as any).handleRegister(makeRegisterPayload({ is_behind_scaler: true }));
+
+        expect(mockRepo.insert).toHaveBeenCalledTimes(1);
+        const inserted = mockRepo.insert.mock.calls[0][0];
+        expect(inserted).toHaveProperty("licensing", null);
+        expect(result).toEqual({ registered: true });
+      });
+
+      it("heartbeat never writes licensing — the column is owned by register alone", async () => {
+        const sub = new ServiceLifecycleSubscriber();
+        mockRepo.findByCode.mockResolvedValue({ code: "svc-a", status: "going_live" });
+
+        await (sub as any).handleHeartbeat(
+          makeHeartbeatPayload({ is_behind_scaler: true, http_healthy: true, nats_connected: true }),
+        );
+
+        expect(mockRepo.updateByCode).toHaveBeenCalledTimes(1);
+        const row = mockRepo.updateByCode.mock.calls[0][1];
+        expect(row).not.toHaveProperty("licensing");
+      });
+    });
   });
 
   describe("checkServiceCodeIntegrity", () => {

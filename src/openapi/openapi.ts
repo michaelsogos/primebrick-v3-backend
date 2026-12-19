@@ -847,7 +847,8 @@ export const openapi = {
                     },
                   },
                 },
-                write_once: { type: "boolean", description: "write-once lifecycle — settable while empty, frozen once set; derives from @WriteOnce on the entity class, never authored" },
+                write_once: { type: "boolean", description: "write-once lifecycle — settable while empty, frozen once set; derives from @Column({ writeMode: \"once\" }) on the entity class, never authored" },
+                write_only: { type: "boolean", description: "write-never-read lifecycle — writable but excluded from every generic read projection (never returned by list/get/stream/echo); derives from @Column({ writeMode: \"only\" }) on the entity class, never authored" },
                 datetime_iana_toggle: {
                   type: "object",
                   properties: { record_iana_field: { type: "string" } },

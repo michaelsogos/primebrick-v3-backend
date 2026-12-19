@@ -42,6 +42,7 @@ import {
 } from "@primebrick/sdk";
 
 import { DomainService } from "../../../db/domain-service.js";
+import { getPool } from "../../../db/dal-gateway.js";
 import { getCachePort } from "../../../cache/cache-port-holder.js";
 import { ApiError, ValidationError } from "../../../http/api-errors.js";
 import { ConfigEntryEntity } from "../config_entry_entity.js";
@@ -348,10 +349,12 @@ export class ConfigEntriesService extends DomainService<
 
     // In GATEWAY mode, ALL gateway fields are mandatory — no fake defaults.
     if (mode === AuthMode.GATEWAY) {
+      // arch-vault-kms V2: shield SECRETS are no longer validated here —
+      // secrets are not config anymore (vault custody). Their availability
+      // enforcement is the vault declaration + the fail-closed rbac
+      // middleware at runtime. Only the non-secret gateway contract remains.
       const requiredGatewayFields = [
-        "service_client_shield_secret",
         "service_client_shield_secret_header",
-        "gateway_public_secret",
         "gateway_public_secret_header",
         "gateway_header_user_id",
         "gateway_header_email",
@@ -372,10 +375,12 @@ export class ConfigEntriesService extends DomainService<
 
     // In STANDALONE mode, OIDC fields are mandatory — no fake defaults.
     if (mode === AuthMode.STANDALONE) {
+      // arch-vault-kms V2: oidc_client_secret left this list — vault custody,
+      // not config. The secret fails closed at consumption (the OAuth
+      // exchange) and its custody is enforced by the vault boot declarations.
       const requiredOidcFields = [
         "oidc_issuer_url",
         "oidc_client_id",
-        "oidc_client_secret",
         "idp_type",
       ];
       for (const key of requiredOidcFields) {
@@ -414,6 +419,43 @@ export class ConfigEntriesService extends DomainService<
    * Pre-write checks for create: duplicate key + value serialization +
    * validation. Returns the DB-shaped params to persist.
    */
+  /**
+   * Vault-custody write guard (arch-vault-kms V3, design D-V3-3): a key that
+   * already lives in the vault can never be (re)written through config —
+   * the write would be a silent trap: consumers read the vault (the new
+   * value is inert), the plaintext resurrects at rest until the next boot
+   * sweep destroys it UNMIGRATED (migration skips keys already present in
+   * the vault). Refused at construction with the correct surface named —
+   * enforcement at write time, never audit-after-the-fact.
+   *
+   * The probe is existence-based, not declaration-based: a key NOT yet in
+   * the vault is the legitimate transitory birth path (fresh-install
+   * pre-ceremony ordering) that boot migration handles — only existence
+   * creates the trap. Fail-open on infrastructure errors: the guard is
+   * operator-mistake protection, never a boot-critical security boundary.
+   */
+  private async vaultHasKey(key: string): Promise<boolean> {
+    try {
+      // raw-query exemption via .devin/check-standards.json allowPaths — cross-service custody probe, infrastructure SQL (sanctioned seam)
+      const res = await getPool().query(
+        "select 1 from storage.vault_entries where key = $1 limit 1",
+        [key],
+      );
+      return (res.rowCount ?? 0) > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  private async assertNotVaultCustodied(key: string): Promise<void> {
+    if (await this.vaultHasKey(key)) {
+      throw new ValidationError(
+        `Config key "${key}" is vault-custodied — write and rotate it through the vault surface (storage → vault entries), never through config entries`,
+        { internal_code: "VAULT_CUSTODIED_KEY" },
+      );
+    }
+  }
+
   async prepareCreate(entity: ConfigEntryCreateInput) {
     const existing = await this.findByKey(entity.key);
     if (existing) {
@@ -421,6 +463,7 @@ export class ConfigEntriesService extends DomainService<
         internal_code: "DUPLICATE_KEY",
       });
     }
+    await this.assertNotVaultCustodied(entity.key);
     const valueStr = serializeConfigValue(entity.type as ConfigType, entity.value);
     this.assertValidValue(entity.type as ConfigType, entity.type_config ?? undefined, valueStr, entity.key);
     return {
@@ -487,6 +530,7 @@ export class ConfigEntriesService extends DomainService<
    */
   async prepareUpdate(uuid: string, entity: ConfigEntryUpdateInput) {
     const existing = await this.getByUuid(uuid);
+    await this.assertNotVaultCustodied(existing.key);
     const effectiveType = (entity.type ?? existing.type) as ConfigType;
     const effectiveTypeConfig =
       entity.type_config !== undefined ? entity.type_config : existing.type_config;
@@ -811,6 +855,10 @@ export class ConfigEntriesService extends DomainService<
       // process (no restarts) and broadcast `config.changed` to microservices.
       const { applyTelemetryConfigFromDb } = await import("../../../observability/telemetry.js");
       await applyTelemetryConfigFromDb();
+      // Security rate-limit rows live in config_entries too — refresh the
+      // SDK in-process holder (read by the factory chain on every request).
+      const { refreshSecurityRateLimitConfig } = await import("../security-rate-limit-config.js");
+      await refreshSecurityRateLimitConfig();
     } catch (err) {
       logger.warn(
         "Failed to reload auth config cache after write. " +
