@@ -26,6 +26,9 @@
 #      in .env (repo root or this folder), recreate: compose down && compose up -d
 #   4) In DBeaver use host 127.0.0.1 (not "localhost").
 
+# Project group in Docker Desktop — user directive 2026-12-19: infra family = prime-infra.
+name: prime-infra
+
 services:
   postgres:
     # Custom image: pgvector/pgvector:0.8.5-pg18-bookworm + pg_partman compiled from source.
