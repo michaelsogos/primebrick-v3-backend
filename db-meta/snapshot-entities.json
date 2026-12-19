@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-11T12:04:06.490Z",
+  "generatedAt": "2026-12-19T11:34:26.928Z",
   "source": "entities",
   "tables": {
     "public.auth_events": {
@@ -110,6 +110,10 @@
           "propertyKey": "failure_reason",
           "isNullable": true
         }
+      },
+      "retention": {
+        "column": "event_at",
+        "duration": "12 months"
       },
       "indexes": [
         {
@@ -2377,9 +2381,20 @@
           "propertyKey": "base_url",
           "isNullable": false
         },
+        "instance_id": {
+          "name": "instance_id",
+          "ordinalPosition": 11,
+          "dataType": "text",
+          "typname": "text",
+          "isPrimaryKey": false,
+          "isUnique": false,
+          "isPostgresIdentity": false,
+          "propertyKey": "instance_id",
+          "isNullable": true
+        },
         "part_of": {
           "name": "part_of",
-          "ordinalPosition": 11,
+          "ordinalPosition": 12,
           "dataType": "text",
           "typname": "text",
           "isPrimaryKey": false,
@@ -2390,7 +2405,7 @@
         },
         "endpoints": {
           "name": "endpoints",
-          "ordinalPosition": 12,
+          "ordinalPosition": 13,
           "dataType": "jsonb",
           "typname": "jsonb",
           "isPrimaryKey": false,
@@ -2401,7 +2416,7 @@
         },
         "name": {
           "name": "name",
-          "ordinalPosition": 13,
+          "ordinalPosition": 14,
           "dataType": "text",
           "typname": "text",
           "isPrimaryKey": false,
@@ -2412,7 +2427,7 @@
         },
         "description": {
           "name": "description",
-          "ordinalPosition": 14,
+          "ordinalPosition": 15,
           "dataType": "text",
           "typname": "text",
           "isPrimaryKey": false,
@@ -2423,7 +2438,7 @@
         },
         "author": {
           "name": "author",
-          "ordinalPosition": 15,
+          "ordinalPosition": 16,
           "dataType": "text",
           "typname": "text",
           "isPrimaryKey": false,
@@ -2434,7 +2449,7 @@
         },
         "github_repo_url": {
           "name": "github_repo_url",
-          "ordinalPosition": 16,
+          "ordinalPosition": 17,
           "dataType": "text",
           "typname": "text",
           "isPrimaryKey": false,
@@ -2445,7 +2460,7 @@
         },
         "service_version": {
           "name": "service_version",
-          "ordinalPosition": 17,
+          "ordinalPosition": 18,
           "dataType": "text",
           "typname": "text",
           "isPrimaryKey": false,
@@ -2456,7 +2471,7 @@
         },
         "pkg_name": {
           "name": "pkg_name",
-          "ordinalPosition": 18,
+          "ordinalPosition": 19,
           "dataType": "text",
           "typname": "text",
           "isPrimaryKey": false,
@@ -2467,7 +2482,7 @@
         },
         "capabilities": {
           "name": "capabilities",
-          "ordinalPosition": 19,
+          "ordinalPosition": 20,
           "dataType": "jsonb",
           "typname": "jsonb",
           "isPrimaryKey": false,
@@ -2479,7 +2494,7 @@
         },
         "licensing": {
           "name": "licensing",
-          "ordinalPosition": 20,
+          "ordinalPosition": 21,
           "dataType": "jsonb",
           "typname": "jsonb",
           "isPrimaryKey": false,
@@ -2490,7 +2505,7 @@
         },
         "schemas": {
           "name": "schemas",
-          "ordinalPosition": 21,
+          "ordinalPosition": 22,
           "dataType": "text[]",
           "typname": "text[]",
           "isPrimaryKey": false,
@@ -2502,7 +2517,7 @@
         },
         "is_behind_scaler": {
           "name": "is_behind_scaler",
-          "ordinalPosition": 22,
+          "ordinalPosition": 23,
           "dataType": "boolean",
           "typname": "boolean",
           "isPrimaryKey": false,
@@ -2514,7 +2529,7 @@
         },
         "status": {
           "name": "status",
-          "ordinalPosition": 23,
+          "ordinalPosition": 24,
           "dataType": "text",
           "typname": "text",
           "isPrimaryKey": false,
@@ -2526,7 +2541,7 @@
         },
         "last_health_check_at": {
           "name": "last_health_check_at",
-          "ordinalPosition": 24,
+          "ordinalPosition": 25,
           "dataType": "timestamptz",
           "typname": "timestamptz",
           "isPrimaryKey": false,
@@ -2537,7 +2552,7 @@
         },
         "is_enabled": {
           "name": "is_enabled",
-          "ordinalPosition": 25,
+          "ordinalPosition": 26,
           "dataType": "boolean",
           "typname": "boolean",
           "isPrimaryKey": false,
@@ -2549,7 +2564,7 @@
         },
         "icon": {
           "name": "icon",
-          "ordinalPosition": 26,
+          "ordinalPosition": 27,
           "dataType": "text",
           "typname": "text",
           "isPrimaryKey": false,
@@ -2560,7 +2575,7 @@
         },
         "icon_type": {
           "name": "icon_type",
-          "ordinalPosition": 27,
+          "ordinalPosition": 28,
           "dataType": "text",
           "typname": "text",
           "isPrimaryKey": false,
@@ -2572,7 +2587,7 @@
         },
         "is_reserved": {
           "name": "is_reserved",
-          "ordinalPosition": 28,
+          "ordinalPosition": 29,
           "dataType": "boolean",
           "typname": "boolean",
           "isPrimaryKey": false,
@@ -2584,7 +2599,7 @@
         },
         "label_key": {
           "name": "label_key",
-          "ordinalPosition": 29,
+          "ordinalPosition": 30,
           "dataType": "varchar",
           "typname": "varchar",
           "isPrimaryKey": false,
@@ -2595,7 +2610,7 @@
         },
         "is_default": {
           "name": "is_default",
-          "ordinalPosition": 30,
+          "ordinalPosition": 31,
           "dataType": "boolean",
           "typname": "boolean",
           "isPrimaryKey": false,

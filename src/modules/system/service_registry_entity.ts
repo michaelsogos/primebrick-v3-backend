@@ -50,6 +50,18 @@ export class ServiceRegistryEntity
   base_url: string;
 
   /**
+   * Physical replica identity (arch-dynamic-port-fabric S1) — the container
+   * hostname inside docker, host+boot-suffix on bare metal. Self-evident at
+   * the brick (read from the OS, never configured), this column is the
+   * DISCOVERY point: tests and operators read it here to force
+   * deliverability to one replica (pin subjects `pin.<instance>.<subject>`,
+   * proxy header `x-pb-instance-pin`). Nullable for mixed-version rows
+   * registered before the doctrine — never guessed, never synthesized.
+   */
+  @Column({ nullable: true })
+  instance_id?: string;
+
+  /**
    * ROOT LEVEL the module belongs to (`part of`) — 'system' for platform
    * services, 'crm' for the CRM domain, … Combined with `code` it derives
    * the module's route prefix `/{part_of}/{code}`; service.register

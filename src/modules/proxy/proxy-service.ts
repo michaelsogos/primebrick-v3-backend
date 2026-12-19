@@ -247,10 +247,34 @@ export async function proxyRequest(req: Request, res: Response): Promise<void> {
     return;
   }
 
-  // Round-robin among online instances
-  const counter = rrCounters.get(serviceCode) ?? 0;
-  const instance = onlineInstances[counter % onlineInstances.length];
-  rrCounters.set(serviceCode, counter + 1);
+  // Instance pin (arch-dynamic-port-fabric S1): an explicit
+  // `x-pb-instance-pin` header forces delivery to exactly one replica —
+  // the test/debug/probe door. Pin absent → round-robin unchanged
+  // (production semantics). Pin matching no online instance → explicit
+  // error, NEVER silent fallback: a test answered by the wrong replica
+  // is a false green, worse than a broken one.
+  const pin = req.headers["x-pb-instance-pin"];
+  let instance: (typeof onlineInstances)[number];
+  if (typeof pin === "string" && pin.length > 0) {
+    const pinned = onlineInstances.find((i) => i.instance_id === pin);
+    if (!pinned) {
+      res.status(502).json({
+        type: "https://primebrick.io/errors/pin-instance-unavailable",
+        title: "Pinned instance unavailable",
+        status: 502,
+        detail: `Microservice '${serviceCode}' has no online instance '${pin}' — the pin is never silently rerouted`,
+        internal_code: "PIN_INSTANCE_UNAVAILABLE",
+        severity: "MEDIUM",
+      });
+      return;
+    }
+    instance = pinned;
+  } else {
+    // Round-robin among online instances
+    const counter = rrCounters.get(serviceCode) ?? 0;
+    instance = onlineInstances[counter % onlineInstances.length];
+    rrCounters.set(serviceCode, counter + 1);
+  }
 
   // Build the target URL: {base_url}{path_after_serviceCode} — every US
   // exposes its governed routes under /api/v1/*, so the path after

@@ -18,6 +18,10 @@ import { ServiceRegistryEntity } from "./service_registry_entity.js";
 export interface ServiceRegistryEntry {
   code: string;
   base_url: string;
+  /** Physical replica identity (arch-dynamic-port-fabric S1) — container
+   *  hostname in docker, host+boot-suffix on bare metal; null only for
+   *  pre-doctrine mixed-version rows. The pin discovery handle. */
+  instance_id?: string | null;
   /** Root level the module belongs to — `/{part_of}/{code}` route prefix. */
   part_of: string;
   endpoints: Record<string, unknown>;
@@ -60,6 +64,7 @@ export type ServiceRegistryEntryWrite = Omit<ServiceRegistryEntry, "last_health_
 const FULL_PROJECTION = [
   Project.field(field(ServiceRegistryEntity, "code" as any)),
   Project.field(field(ServiceRegistryEntity, "base_url" as any)),
+  Project.field(field(ServiceRegistryEntity, "instance_id" as any)),
   Project.field(field(ServiceRegistryEntity, "part_of" as any)),
   Project.field(field(ServiceRegistryEntity, "endpoints" as any)),
   Project.field(field(ServiceRegistryEntity, "name" as any)),
