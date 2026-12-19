@@ -438,7 +438,7 @@ export class ConfigEntriesService extends DomainService<
     try {
       // raw-query exemption via .devin/check-standards.json allowPaths — cross-service custody probe, infrastructure SQL (sanctioned seam)
       const res = await getPool().query(
-        "select 1 from storage.vault_entries where key = $1 limit 1",
+        "select 1 from avalon.vault_entries where key = $1 limit 1",
         [key],
       );
       return (res.rowCount ?? 0) > 0;
