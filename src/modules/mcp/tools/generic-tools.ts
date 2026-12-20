@@ -143,7 +143,7 @@ const moduleEntitySchema = {
   module: z
     .string()
     .describe(
-      "Module code: 'be' for backend entities, or a microservice code (e.g. 'emailsender'). Use list_available_entities to discover valid values.",
+      "Module code: 'be' for backend entities, or a microservice code (e.g. 'herald'). Use list_available_entities to discover valid values.",
     ),
   entity: z
     .string()
@@ -776,7 +776,7 @@ export function registerGenericTools(server: McpServer): void {
       const results = await proxyToMicroservice(
         authInfo,
         "POST",
-        "/svc/ai/api/v1/system/docs/search",
+        "/svc/nimue/api/v1/system/docs/search",
         {
           embedding: args.embedding,
           keywords: args.keywords,

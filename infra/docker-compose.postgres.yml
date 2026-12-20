@@ -26,6 +26,9 @@
 #      in .env (repo root or this folder), recreate: compose down && compose up -d
 #   4) In DBeaver use host 127.0.0.1 (not "localhost").
 
+# Project group in Docker Desktop — user directive 2026-12-19: infra family = prime-infra.
+name: prime-infra
+
 services:
   postgres:
     # Custom image: pgvector/pgvector:0.8.5-pg18-bookworm + pg_partman compiled from source.
@@ -186,6 +189,52 @@ services:
     networks:
       - primebrick-infra-net
 
+  # ── scan substrate (arch-object-storage S4.5 + arch-service-tiering Parte G) ──
+  # User directive 2026-12-19: "prime-avscan come lo è seaweed è prime-infra".
+  # Both services live and die WITH the infra group — an infra restart with the
+  # canonical command brings the waker back by construction, nobody needs to
+  # know a separate provisioning script exists.
+  # IMAGES are built by primebrick-us-v3/scripts/provision-avscan.mjs (host-side
+  # bun bundle over workspace deps — compose cannot reproduce that build).
+  waker:
+    image: primebrick-waker:dev
+    container_name: primebrick-waker
+    # substrate infra — same doctrine as postgres/nats: its lifetime is the
+    # docker daemon's. The ONLY docker.sock holder in the platform (the ACL
+    # is hardcoded in the image: it can start stopped containers, nothing else).
+    restart: unless-stopped
+    environment:
+      WAKER_NATS_URL: nats://nats:4222
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - primebrick-infra-net
+
+  avscan:
+    image: primebrick-avscan:dev
+    container_name: primebrick-avscan
+    # ephemeral BY DESIGN (arch-object-storage.md:985): compose up starts it
+    # once per infra boot — it drains any scan backlog persisted in JetStream
+    # (exactly the crash-recovery case) and self-exits after the idle window.
+    # restart "no" is load-bearing: after exit it stays stopped-but-existing,
+    # which is the only state the waker can start. Never daemon-revived.
+    restart: "no"
+    environment:
+      # PG touch sanctioned for the fabric crypto seam ONLY (vault key
+      # material read) — the worker is domain-PG-free by construction.
+      AVSCAN_DATABASE_URL: postgres://primebrick:primebrick_dev@postgres:5432/primebrick
+      AVSCAN_NATS_URL: nats://nats:4222
+      AVSCAN_SEAWEEDFS_S3_ENDPOINT: http://seaweedfs:8333
+      # DRIFT WARNING: must match infra/seaweedfs-conf/s3-config.json (the one
+      # true source — provision-avscan.mjs doctrine). prime-infra-scan.test.mjs
+      # asserts equality mechanically — a drifted edit turns the spec red.
+      AVSCAN_SEAWEEDFS_ACCESS_KEY: PRIMEBRICKDEVS3ACCESS
+      AVSCAN_SEAWEEDFS_SECRET_KEY: primebrick_dev_s3_secret_change_me_in_production
+    volumes:
+      - primebrick-clamav-db:/var/lib/clamav
+    networks:
+      - primebrick-infra-net
+
 volumes:
   primebrick_pg18_data:
     # Fixed name so the volume is easy to spot and is not tied to the compose project prefix.
@@ -202,6 +251,12 @@ volumes:
   primebrick_seaweedfs_data:
     # Named volume for SeaweedFS object bytes persistence across container restarts.
     name: primebrick_seaweedfs_data
+  primebrick-clamav-db:
+    # ClamAV signature DB — explicit name: the volume predates the compose
+    # membership (provisioned 2026-12-15) and must be REUSED, never orphaned
+    # into a project-prefixed clone (a fresh volume means minutes of virus-
+    # signature re-download on first boot).
+    name: primebrick-clamav-db
 
 networks:
   primebrick-infra-net:

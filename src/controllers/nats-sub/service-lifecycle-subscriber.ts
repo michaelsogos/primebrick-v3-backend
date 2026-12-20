@@ -438,6 +438,10 @@ export class ServiceLifecycleSubscriber {
     // the stored flag.
     const registerFields = {
       ...(claimDefault !== undefined ? { is_default: claimDefault } : {}),
+      // Physical replica identity — written on every register so the row
+      // always reflects the booting replica; null only for pre-doctrine
+      // mixed-version bricks that do not send it yet.
+      instance_id: payload.instance_id ?? null,
       service_version: payload.service_version,
       pkg_name: payload.pkg_name,
       capabilities: payload.capabilities ?? [],

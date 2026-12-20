@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "key_id": "dev-micha-3",
-  "issued_at": "2026-12-18T15:37:55.732Z",
+  "key_id": "dev-micha-2",
+  "issued_at": "2026-12-20T12:14:47.851Z",
   "patches": {
     "00000000000000_init_database": "e7021d5473d69bc024ff2d2ef205215fce2f4f1eca48042ab2acb5bc295b2819",
     "00000000000001_seed_translations_en_gb": "7573061d7dee10bb8a2eb89df0e7fdf0e415368ebad9159d60f06801af1be4c6",
@@ -61,6 +61,7 @@
     "20261217210000_i18n_kms_rotation": "2e3fefe67c79a4335e82dc2b0e9dabad81f75f4dcc8a03e87ce6483858dd4a78",
     "20261218150000_system_callable_i18n": "6fd0c25f75abc829f00c9e0c44fed903e957ef81862a79fb76bbc8ea2dbbde03",
     "20261218200000_rule_filter_builder_i18n": "3061c3c2c0e149f0d25fbf923e0372c656ed95def4cf49898e321650c0705502",
+    "20261219113427_addcols_public_service_registry": "f6253a0ad37ad19b099edc93e332794875263fda4edda7cd9dcac346918f13f6",
     "20261221120000_entity_events_envelope_i18n": "92bf604dec18fff4cb3a210e80f1580d472b0073e32cb39a008f9a8e89d728e9",
     "20261221130000_entity_events_event_label_i18n": "1ffa1d3f829fbf41e4d621fe457b12cee017d0b77c14e05354f6b7c6f834a515",
     "20261221140000_entity_events_batch_uuid_label_i18n": "a19d1b81f715371928b431f8591831e338707eacf7d7926a0ead06d116a1785c",
@@ -124,7 +125,9 @@
     "20270104120000_i18n_write_only_field_shield": "fc779c05e7fc0cf05f181a03bf133736a0cf95d46b7b982827acf3745ebcc3cc",
     "20270104130000_i18n_kms_custody": "0846617ca97fe52b43a95151e7dc0bdbb0e633bbcdbb12cc4eda664e2f9da5af",
     "20270104130000_vault_birth_purification": "532652dee4a9364a3a3453ece8b6c9601b7207cd8e00738255cbb87d14a98f7e",
-    "20270107100000_batch_c_cerebellum_i18n_completion": "20e4389d68881c6bb53842dcb4c6579a7829c2d9cab620309c367e51e9fd8aa0"
+    "20270107100000_batch_c_cerebellum_i18n_completion": "20e4389d68881c6bb53842dcb4c6579a7829c2d9cab620309c367e51e9fd8aa0",
+    "20270108120000_i18n_kms_ceremony_reorder": "a115bc2015528de3728b96cce52ab4f7dfa7352c26f7ebea00e016b0d3c6e7a2",
+    "20270109100000_i18n_kms_ceremony_copy_midday": "0e6695a80029278241a6e7a6fd73275354fa0d07a3a9d0a5bc4d806864b236f9"
   },
-  "signature": "w3FMGyma++cXp9LA9jKOfFn7xQYcJbOe3s+BD43nUqIdameKx2MJpzy4XpCpgpNP2eICpDLq1Z1wvGZo5GfqBg=="
+  "signature": "kYMDFIrJJG0Bzp90QIWxc0K0uV4yQCrWuyCdAzdyGgvm+GAQdFtL2X3UEzjnEShtHL4XY096geOpuYuptd65CQ=="
 }

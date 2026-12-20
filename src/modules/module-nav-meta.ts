@@ -6,7 +6,7 @@
  * - `MODULE_NAV` — static registry for BE-OWNED modules only: the reserved
  *   `settings` shell module. NEVER declare a service module's pages here —
  *   a module must present only its own nav; service modules (job,
- *   emailsender, crm, …) publish their nav via service registration.
+ *   herald, crm, …) publish their nav via service registration.
  * - `service_registry.endpoints.nav` — self-described nav published by a
  *   service in its `service.register` payload (see `navFromEndpoints`).
  *   This is the wiring that lets each module own its pages: the BE merges
@@ -70,7 +70,7 @@ const MODULE_NAV: Record<string, ModuleNavWithPrefixes> = {
           { id: "migrations", label_key: "system.migrations.nav", href: "/system/settings/migrations", icon: "database-zap" },
           { id: "templates", label_key: "system.settings.tabs.templates", href: "/system/settings/templates", icon: "layout-template" },
           { id: "translations", label_key: "system.settings.tabs.translations", href: "/system/settings/translations", icon: "languages" },
-          { id: "custody", label_key: "system.settings.tabs.custody", href: "/system/settings/custody", icon: "vault" },
+          { id: "custody", label_key: "system.settings.tabs.custody", href: "/system/settings/custody", icon: "shield-keyhole" },
         ],
         // Full route census — every FE path this module owns, including
         // detail/create/param routes not deducible from nav links.

@@ -30,6 +30,9 @@
 # Fallback: llama.cpp (swap image + command — see commented block below).
 # Cloud: skip this container, set LLM_BASE_URL to the cloud provider URL.
 
+# Project group in Docker Desktop — user directive 2026-12-19: infra family = prime-infra.
+name: prime-infra
+
 services:
   ai-llm:
     # Custom build — fixes GLIBC mismatch in official image (issue #1948).

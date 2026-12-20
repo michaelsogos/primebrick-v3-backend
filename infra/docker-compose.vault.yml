@@ -22,6 +22,9 @@
 # mode restarts empty every time, so provisioning is owned by the SDK
 # VaultTransitKmsProvider.ensureReady() boot path — idempotent by design.
 
+# Project group in Docker Desktop — user directive 2026-12-19: infra family = prime-infra.
+name: prime-infra
+
 services:
   vault:
     image: hashicorp/vault:1.20.4
