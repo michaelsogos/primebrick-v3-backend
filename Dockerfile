@@ -4,7 +4,7 @@
 #   docker build -f primebrick-be-v3/Dockerfile <primebrick>/temp/deploy-out/be
 # The deployed package.json has workspace deps pinned to real versions and
 # node_modules vendored — no install/build inside the image.
-FROM oven/bun:1.1.0-alpine
+FROM oven/bun:1.4.2-alpine
 
 WORKDIR /app
 
