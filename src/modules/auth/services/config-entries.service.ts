@@ -267,7 +267,7 @@ export class ConfigEntriesService extends DomainService<
       }
     );
     const result = rows as ConfigEntryEntity[];
-    const entry = wrapCacheEntry(result);
+    const entry = await wrapCacheEntry(result);
     if (port) {
       try {
         await port.set(LIST_CACHE_KEY, entry, LIST_CACHE_TTL);
