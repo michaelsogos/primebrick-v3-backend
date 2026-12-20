@@ -177,7 +177,7 @@ async function runStartupTasks(): Promise<void> {
   // Step -1 — DAL bootstrap BEFORE anything DB-touching (banner probe,
   // migrations, config loads). initDal() is once-only; getDal() fails fast
   // everywhere else.
-  initDal();
+  await initDal();
   await logPostgresBanner();
   // Step 0 — own-schema migrations BEFORE role mappings / auth config /
   // any other table read. Mode lives in public.config_entries.
