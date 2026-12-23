@@ -74,6 +74,11 @@ export class OAuthClientService {
       scope: client.scope,
       client_secret_expires_at: client.client_secret_expires_at,
     }, {
+      // Public DCR write on an auditable entity — the governed actor is the
+      // namespaced system identity (user-ratified Turn 9b, option A): no
+      // ambient session exists on this endpoint, and the audit trail records
+      // exactly which surface created the row.
+      actor: "system:dcr",
       // `client_id_issued_at` is column-defaulted (clock_timestamp()) — read
       // the DB stamp back so the registration response carries the real value.
       returning: [Project.field(field(McpOauthClientEntity, "client_id_issued_at"))],
@@ -84,10 +89,22 @@ export class OAuthClientService {
 
   /** Delete a client by client_id. Returns true if deleted, false if not found. */
   async deleteByClientId(clientId: string): Promise<boolean> {
+    // hardDeleteMany is all-or-nothing with optimistic concurrency — it needs
+    // the caller-observed version per row, so the delete reads the row first
+    // (a missing row is the not-found branch, no write attempted at all).
+    const row = await getDal().find<McpOauthClientEntity>(
+      McpOauthClientEntity,
+      [Project.field(field(McpOauthClientEntity, "client_id")), Project.field(field(McpOauthClientEntity, "version"))],
+      {
+        filters: [Filter.fieldValue(field(McpOauthClientEntity, "client_id"), "=", clientId)],
+        throwIfNotFound: false,
+      },
+    );
+    if (!row) return false;
     const res = await getDal().hardDeleteMany(
       McpOauthClientEntity,
-      [{ client_id: clientId }],
-      { matchBy: "client_id" },
+      [{ client_id: clientId, version: row.version }],
+      { matchBy: "client_id", actor: "system:dcr" },
     );
     return res.affected > 0;
   }

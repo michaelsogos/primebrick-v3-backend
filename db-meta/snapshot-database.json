@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-26T16:36:07.457Z",
+  "generatedAt": "2026-12-19T11:34:26.935Z",
   "source": "database",
   "capturesDefaults": true,
   "tables": {
@@ -3050,6 +3050,19 @@
           "typeOid": 1043,
           "typcategory": "S",
           "formatType": "character varying(255)",
+          "numericPrecision": null,
+          "numericScale": null,
+          "isNullable": true,
+          "isPrimaryKey": false
+        },
+        "licensing": {
+          "name": "licensing",
+          "ordinalPosition": 31,
+          "dataType": "jsonb",
+          "typname": "jsonb",
+          "typeOid": 3802,
+          "typcategory": "U",
+          "formatType": "jsonb",
           "numericPrecision": null,
           "numericScale": null,
           "isNullable": true,

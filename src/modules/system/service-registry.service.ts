@@ -10,7 +10,7 @@
  */
 
 import { Project, field, Filter, type DalNow } from "@primebrick/dal-pg";
-import { extJsonStringify } from "@primebrick/sdk";
+import { extJsonStringify, type LicensingSummary } from "@primebrick/sdk";
 
 import {getDal} from "../../db/dal-gateway.js";
 import { ServiceRegistryEntity } from "./service_registry_entity.js";
@@ -18,6 +18,10 @@ import { ServiceRegistryEntity } from "./service_registry_entity.js";
 export interface ServiceRegistryEntry {
   code: string;
   base_url: string;
+  /** Physical replica identity (arch-dynamic-port-fabric S1) — container
+   *  hostname in docker, host+boot-suffix on bare metal; null only for
+   *  pre-doctrine mixed-version rows. The pin discovery handle. */
+  instance_id?: string | null;
   /** Root level the module belongs to — `/{part_of}/{code}` route prefix. */
   part_of: string;
   endpoints: Record<string, unknown>;
@@ -29,6 +33,10 @@ export interface ServiceRegistryEntry {
   pkg_name?: string;
   capabilities?: string[];
   schemas?: string[];
+  /** Licensing self-declaration summary (sdk `LicensingSummary` shape,
+   *  snake_case) refreshed at every service.register; null when the
+   *  artifact carries no readable licensing manifest. */
+  licensing?: LicensingSummary | null;
   is_behind_scaler: boolean;
   status: string;
   last_health_check_at?: Date;
@@ -56,6 +64,7 @@ export type ServiceRegistryEntryWrite = Omit<ServiceRegistryEntry, "last_health_
 const FULL_PROJECTION = [
   Project.field(field(ServiceRegistryEntity, "code" as any)),
   Project.field(field(ServiceRegistryEntity, "base_url" as any)),
+  Project.field(field(ServiceRegistryEntity, "instance_id" as any)),
   Project.field(field(ServiceRegistryEntity, "part_of" as any)),
   Project.field(field(ServiceRegistryEntity, "endpoints" as any)),
   Project.field(field(ServiceRegistryEntity, "name" as any)),
@@ -65,6 +74,7 @@ const FULL_PROJECTION = [
   Project.field(field(ServiceRegistryEntity, "service_version" as any)),
   Project.field(field(ServiceRegistryEntity, "pkg_name" as any)),
   Project.field(field(ServiceRegistryEntity, "capabilities" as any)),
+  Project.field(field(ServiceRegistryEntity, "licensing" as any)),
   Project.field(field(ServiceRegistryEntity, "schemas" as any)),
   Project.field(field(ServiceRegistryEntity, "is_behind_scaler" as any)),
   Project.field(field(ServiceRegistryEntity, "status" as any)),
@@ -134,6 +144,19 @@ export class ServiceRegistryService {
     const rows = await getDal().findAll<ServiceRegistryEntity, ServiceRegistryEntry>(
       ServiceRegistryEntity,
       FULL_PROJECTION,
+    );
+    return rows as ServiceRegistryEntry[];
+  }
+
+  /** Enabled rows only — domain query for boot/inventory projections that
+   *  must not scan disabled services. */
+  async findEnabled(): Promise<ServiceRegistryEntry[]> {
+    const rows = await getDal().findAll<ServiceRegistryEntity, ServiceRegistryEntry>(
+      ServiceRegistryEntity,
+      FULL_PROJECTION,
+      {
+        filters: [Filter.fieldValue(field(ServiceRegistryEntity, "is_enabled" as any), "=", true)],
+      },
     );
     return rows as ServiceRegistryEntry[];
   }

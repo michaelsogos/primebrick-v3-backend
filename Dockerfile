@@ -4,7 +4,7 @@
 #   docker build -f primebrick-be-v3/Dockerfile <primebrick>/temp/deploy-out/be
 # The deployed package.json has workspace deps pinned to real versions and
 # node_modules vendored — no install/build inside the image.
-FROM oven/bun:1.1.0-alpine
+FROM oven/bun:1.4.2-alpine
 
 WORKDIR /app
 
@@ -14,6 +14,8 @@ COPY dist ./dist
 COPY db-meta ./db-meta
 COPY scripts ./scripts
 COPY docs ./docs
+COPY THIRD-PARTY-NOTICES.md licensing-manifest.json licensing-sbom.spdx.json ./
+COPY licenses ./licenses
 
 ENV NODE_ENV=production
 # Internal port is always 3001 — comes from config table, not ENV.

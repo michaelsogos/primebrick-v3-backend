@@ -26,6 +26,9 @@
 #      in .env (repo root or this folder), recreate: compose down && compose up -d
 #   4) In DBeaver use host 127.0.0.1 (not "localhost").
 
+# Project group in Docker Desktop — user directive 2026-12-19: infra family = prime-infra.
+name: prime-infra
+
 services:
   postgres:
     # Custom image: pgvector/pgvector:0.8.5-pg18-bookworm + pg_partman compiled from source.
@@ -149,6 +152,89 @@ services:
     networks:
       - primebrick-infra-net
 
+  # SeaweedFS object storage — shape A (single all-in-one container).
+  # Probe-proven in arch-object-storage T1.b: 74 MiB footprint, byte-exact
+  # crash recovery. The growth env vars are BINDING: the default growth
+  # policy batches 7 volumes across distinct nodes, impossible on a single
+  # volume server — without these the master cannot allocate volumes.
+  # Filer metadata lives in the platform PostgreSQL `seaweedfs` database
+  # (created by init-db/02 on fresh volumes; on existing volumes create it
+  # once manually: CREATE DATABASE seaweedfs OWNER primebrick;).
+  # The S3 endpoint is consumed ONLY by the Primebrick storage microservice
+  # — never expose it to clients; all byte traffic flows through the BE.
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.56
+    container_name: primebrick-seaweedfs
+    command: "server -filer -s3 -ip=seaweedfs -dir=/data -volume.max=30 -master.volumeSizeLimitMB=20 -s3.port=8333 -s3.ip.bind=0.0.0.0 -s3.config=/etc/seaweedfs/s3.json"
+    ports:
+      - "127.0.0.1:${S3_HOST_PORT:-8333}:8333"
+      - "127.0.0.1:${SEAWEED_MASTER_HOST_PORT:-9333}:9333"
+      - "127.0.0.1:${SEAWEED_FILER_HOST_PORT:-8888}:8888"
+    environment:
+      WEED_MASTER_VOLUME_GROWTH_COPY_1: 1
+      WEED_MASTER_VOLUME_GROWTH_COPY_2: 2
+      WEED_MASTER_VOLUME_GROWTH_COPY_OTHER: 1
+    volumes:
+      - primebrick_seaweedfs_data:/data
+      - ./seaweedfs-conf/filer.toml:/etc/seaweedfs/filer.toml:ro
+      - ./seaweedfs-conf/s3-config.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8333/healthz >/dev/null || curl -fsS -o /dev/null -w '%{http_code}' http://127.0.0.1:8333/ | grep -q 403"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - primebrick-infra-net
+
+  # ── scan substrate (arch-object-storage S4.5 + arch-service-tiering Parte G) ──
+  # User directive 2026-12-19: "prime-avscan come lo è seaweed è prime-infra".
+  # Both services live and die WITH the infra group — an infra restart with the
+  # canonical command brings the waker back by construction, nobody needs to
+  # know a separate provisioning script exists.
+  # IMAGES are built by primebrick-us-v3/scripts/provision-avscan.mjs (host-side
+  # bun bundle over workspace deps — compose cannot reproduce that build).
+  waker:
+    image: primebrick-waker:dev
+    container_name: primebrick-waker
+    # substrate infra — same doctrine as postgres/nats: its lifetime is the
+    # docker daemon's. The ONLY docker.sock holder in the platform (the ACL
+    # is hardcoded in the image: it can start stopped containers, nothing else).
+    restart: unless-stopped
+    environment:
+      WAKER_NATS_URL: nats://nats:4222
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - primebrick-infra-net
+
+  avscan:
+    image: primebrick-avscan:dev
+    container_name: primebrick-avscan
+    # ephemeral BY DESIGN (arch-object-storage.md:985): compose up starts it
+    # once per infra boot — it drains any scan backlog persisted in JetStream
+    # (exactly the crash-recovery case) and self-exits after the idle window.
+    # restart "no" is load-bearing: after exit it stays stopped-but-existing,
+    # which is the only state the waker can start. Never daemon-revived.
+    restart: "no"
+    environment:
+      # PG touch sanctioned for the fabric crypto seam ONLY (vault key
+      # material read) — the worker is domain-PG-free by construction.
+      AVSCAN_DATABASE_URL: postgres://primebrick:primebrick_dev@postgres:5432/primebrick
+      AVSCAN_NATS_URL: nats://nats:4222
+      AVSCAN_SEAWEEDFS_S3_ENDPOINT: http://seaweedfs:8333
+      # DRIFT WARNING: must match infra/seaweedfs-conf/s3-config.json (the one
+      # true source — provision-avscan.mjs doctrine). prime-infra-scan.test.mjs
+      # asserts equality mechanically — a drifted edit turns the spec red.
+      AVSCAN_SEAWEEDFS_ACCESS_KEY: PRIMEBRICKDEVS3ACCESS
+      AVSCAN_SEAWEEDFS_SECRET_KEY: primebrick_dev_s3_secret_change_me_in_production
+    volumes:
+      - primebrick-clamav-db:/var/lib/clamav
+    networks:
+      - primebrick-infra-net
+
 volumes:
   primebrick_pg18_data:
     # Fixed name so the volume is easy to spot and is not tied to the compose project prefix.
@@ -162,6 +248,15 @@ volumes:
   primebrick_redis_data:
     # Named volume for Redis AOF persistence across container restarts.
     name: primebrick_redis_data
+  primebrick_seaweedfs_data:
+    # Named volume for SeaweedFS object bytes persistence across container restarts.
+    name: primebrick_seaweedfs_data
+  primebrick-clamav-db:
+    # ClamAV signature DB — explicit name: the volume predates the compose
+    # membership (provisioned 2026-12-15) and must be REUSED, never orphaned
+    # into a project-prefixed clone (a fresh volume means minutes of virus-
+    # signature re-download on first boot).
+    name: primebrick-clamav-db
 
 networks:
   primebrick-infra-net:

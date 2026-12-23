@@ -1,5 +1,6 @@
 
 import type { UUID } from "@primebrick/dal-pg";
+import type { LicensingSummary } from "@primebrick/sdk";
 import {
   Column,
   Entity,
@@ -49,6 +50,18 @@ export class ServiceRegistryEntity
   base_url: string;
 
   /**
+   * Physical replica identity (arch-dynamic-port-fabric S1) — the container
+   * hostname inside docker, host+boot-suffix on bare metal. Self-evident at
+   * the brick (read from the OS, never configured), this column is the
+   * DISCOVERY point: tests and operators read it here to force
+   * deliverability to one replica (pin subjects `pin.<instance>.<subject>`,
+   * proxy header `x-pb-instance-pin`). Nullable for mixed-version rows
+   * registered before the doctrine — never guessed, never synthesized.
+   */
+  @Column({ nullable: true })
+  instance_id?: string;
+
+  /**
    * ROOT LEVEL the module belongs to (`part of`) — 'system' for platform
    * services, 'crm' for the CRM domain, … Combined with `code` it derives
    * the module's route prefix `/{part_of}/{code}`; service.register
@@ -82,6 +95,16 @@ export class ServiceRegistryEntity
   /** Capabilities declared in the service's package.json, refreshed at every service.register (e.g. ["llm_orchestrator","vectorizing_engine"]). */
   @Column({ pgType: "jsonb", nullable: false, defaultSql: "'[]'" })
   capabilities: string[];
+
+  /**
+   * Boot-time licensing self-declaration summarized from the service's
+   * pack-time `licensing-manifest.json`, refreshed at every service.register.
+   * Nullable: null means the artifact carries no readable licensing manifest —
+   * an honest absence, never a registration blocker. Shape is the sdk
+   * `LicensingSummary` wire contract (snake_case), stored verbatim.
+   */
+  @Column({ pgType: "jsonb", nullable: true })
+  licensing?: LicensingSummary | null;
 
   /** PG schema ownership claim from the service's OWNED_SCHEMAS code contract (first = owned schema). The BE rejects registration when a claimed schema is owned by a different code or is a platform schema. Claim persists while the row exists — released by unregister or admin purge only. */
   @Column({ pgType: "text[]", nullable: false, defaultSql: "'{}'" })

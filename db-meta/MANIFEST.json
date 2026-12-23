@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "key_id": "devin-agent",
-  "issued_at": "2026-12-02T20:44:55.119Z",
+  "key_id": "dev-micha-2",
+  "issued_at": "2026-12-20T12:14:47.851Z",
   "patches": {
     "00000000000000_init_database": "e7021d5473d69bc024ff2d2ef205215fce2f4f1eca48042ab2acb5bc295b2819",
     "00000000000001_seed_translations_en_gb": "7573061d7dee10bb8a2eb89df0e7fdf0e415368ebad9159d60f06801af1be4c6",
@@ -57,7 +57,11 @@
     "20261207210000_i18n_segregation_app_chrome": "f875971c77d6e0e9d4e3fcb8b5c4fc22bc0d1ee977ac0d87df8b8f869dccef3f",
     "20261208210000_i18n_segregation_config_cleanup": "ad826340de39ae4282e1e8b78a17f8e9f4b5fdaffcd3c4632d60c27b8ff0b8a5",
     "20261208220000_i18n_segregation_scope_api": "8353ef79e0b16b1c17da4587c0fe30ac9bcd26fe65543dd4b26e978c0fe1f0d7",
+    "20261211120406_addcols_public_service_registry": "e80a68da04b5953d7a33a179626cd09aa209dea91db5c1fe03b7e5d0659d7213",
+    "20261217210000_i18n_kms_rotation": "2e3fefe67c79a4335e82dc2b0e9dabad81f75f4dcc8a03e87ce6483858dd4a78",
+    "20261218150000_system_callable_i18n": "6fd0c25f75abc829f00c9e0c44fed903e957ef81862a79fb76bbc8ea2dbbde03",
     "20261218200000_rule_filter_builder_i18n": "3061c3c2c0e149f0d25fbf923e0372c656ed95def4cf49898e321650c0705502",
+    "20261219113427_addcols_public_service_registry": "f6253a0ad37ad19b099edc93e332794875263fda4edda7cd9dcac346918f13f6",
     "20261221120000_entity_events_envelope_i18n": "92bf604dec18fff4cb3a210e80f1580d472b0073e32cb39a008f9a8e89d728e9",
     "20261221130000_entity_events_event_label_i18n": "1ffa1d3f829fbf41e4d621fe457b12cee017d0b77c14e05354f6b7c6f834a515",
     "20261221140000_entity_events_batch_uuid_label_i18n": "a19d1b81f715371928b431f8591831e338707eacf7d7926a0ead06d116a1785c",
@@ -106,7 +110,24 @@
     "20270102090100_audit_snapshot_system": "82c8a559b440190bb9d040a396aa1b3df31e098828da42cdc350e5a1128c38d4",
     "20270102100000_i18n_op_confirm_reason": "4d18144cdbfa28ebb5a5b922389893f097a947a7dc3fc473ba280fa41490994f",
     "20270102110000_i18n_bulk_delete_question_soft": "c9719ffe95af221880de9072047d419403252169bbe8878dd149fc2ec598aaae",
-    "20270102120000_i18n_op_confirm_reason_label": "5c22c3906f31e4df54a9ab1eb63410ce201696108e18e2a6ed159e8f4242e852"
+    "20270102120000_i18n_op_confirm_reason_label": "5c22c3906f31e4df54a9ab1eb63410ce201696108e18e2a6ed159e8f4242e852",
+    "20270102130000_i18n_nav_structural_groups": "38d30b6f59932c465711ac07175ef117345b705fdc41737cdca0ba19b6b498c1",
+    "20270102140000_i18n_global_settings_it_copy": "4928c1aab6d6478ba80b4200146500c529e646c257b284453dcb3c609a716318",
+    "20270102170000_i18n_entity_nav_label_construction": "d88d849c0cb7e93b089a77f5ee45b7eae03412dd633a7a49a30cae419657b9bf",
+    "20270102180000_i18n_list_prefix_elenco": "3e2f0e39aeb30163c242d5e0d532621eeb3d4caca22c1b237fec79669796f48c",
+    "20270103090000_security_rate_limit_config": "c1aa98537fc9124eb07d6c16c146a8c39791addc09f38612a725234f5400b8c5",
+    "20270103100000_i18n_licensing_service_state": "94ba85cb09e435292ed372a19dd94373b845efc4c843558343c128f6984c10f7",
+    "20270103110000_i18n_licensing_state_label": "7997cb84869f7bac0ac0eb5ba43c2791a4c58eff885e568d49bfb5b872478d8b",
+    "20270103120000_user_locked_language_i18n": "8bd4604d86083b3cf2ab5f5c0238cb5f0ebadee47d8dfe06de9116f64ff38448",
+    "20270103130000_retire_be_default_language_iso": "e86c23ad30d771e48796ec3328249794ef305567a20e6b8bb3c43487be91a9b5",
+    "20270103140000_i18n_secured_field_shield": "25b120a76a0ccc5de6d7434833b62ce74639f0b84a4919911963a871139f9c4f",
+    "20270104090000_i18n_anonymize_version_history": "2ed865d7905a10f5ec54b8537406b93b04b3a9e745f2d35858fb074876bfe482",
+    "20270104120000_i18n_write_only_field_shield": "fc779c05e7fc0cf05f181a03bf133736a0cf95d46b7b982827acf3745ebcc3cc",
+    "20270104130000_i18n_kms_custody": "0846617ca97fe52b43a95151e7dc0bdbb0e633bbcdbb12cc4eda664e2f9da5af",
+    "20270104130000_vault_birth_purification": "532652dee4a9364a3a3453ece8b6c9601b7207cd8e00738255cbb87d14a98f7e",
+    "20270107100000_batch_c_cerebellum_i18n_completion": "20e4389d68881c6bb53842dcb4c6579a7829c2d9cab620309c367e51e9fd8aa0",
+    "20270108120000_i18n_kms_ceremony_reorder": "a115bc2015528de3728b96cce52ab4f7dfa7352c26f7ebea00e016b0d3c6e7a2",
+    "20270109100000_i18n_kms_ceremony_copy_midday": "0e6695a80029278241a6e7a6fd73275354fa0d07a3a9d0a5bc4d806864b236f9"
   },
-  "signature": "vlC6tsTqRIo324kTECY7YlNW/Ou5xs3HKNArsfzvqeShRtn4B3jBrsVJgHDMQDicOF92iju6wGS+r5WHpatEBw=="
+  "signature": "kYMDFIrJJG0Bzp90QIWxc0K0uV4yQCrWuyCdAzdyGgvm+GAQdFtL2X3UEzjnEShtHL4XY096geOpuYuptd65CQ=="
 }

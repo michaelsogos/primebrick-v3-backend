@@ -40,6 +40,10 @@ import { UserProfileEntity } from "../../../modules/auth/user_profile_entity.js"
 import { etagMiddleware } from "../../../http/etag-middleware.js";
 import type { CacheEntry } from "@primebrick/sdk";
 import type { UserPreferencesMap } from "../../../modules/auth/services/user-preferences.service.js";
+import {
+  approveOauthTransaction,
+  denyOauthTransaction,
+} from "../../../modules/mcp/oauth/oauth-transaction.service.js";
 
 
 
@@ -52,6 +56,13 @@ const ChangeMyPasswordSchema = makeChangeOwnPasswordSchema(DEFAULT_PASSWORD_POLI
  * (`null` is a legitimate preference value; absent `value` is a 400).
  */
 const PreferenceSetSchema = z.object({ value: z.unknown() }).strict();
+
+const McpOauthConsentSchema = z
+  .object({
+    transaction_id: z.string().min(32).max(128),
+    decision: z.enum(["approve", "deny"]),
+  })
+  .strict();
 
 /** Preference key — snake_case family name, bounded by the entity column. */
 const PreferenceKeySchema = z
@@ -93,49 +104,8 @@ export function authSessionRouter() {
   const router = makeProtectedRouter();
   const service = makeAuthSessionService();
 
-  const login: RequestHandler = asyncHandler(async (req, res) => {
-    const request_ctx = {
-      ip_address: (req.headers["x-forwarded-for"] as string) || req.ip,
-      user_agent: req.headers["user-agent"],
-    };
-    const outcome = await service.login(req.body as z.infer<typeof LoginBodySchema>, request_ctx);
-    if ("mfa_required" in outcome) {
-      // MFA challenge required — do NOT set cookies. The FE must present the
-      // MFA challenge UI and call POST /api/v1/auth/mfa/verify.
-      res.json({
-        success: false,
-        mfa_required: true,
-        mfa_challenge_token: outcome.mfa_challenge_token,
-        available_factors: outcome.available_factors,
-      });
-      return;
-    }
-    setAuthCookies(res as Response, outcome.tokens);
-    res.json({ success: true, user: buildUserFromClaims(outcome.claims) });
-  });
 
-  const refresh: RequestHandler = asyncHandler(async (req, res) => {
-    const refreshToken = req.cookies.refresh_token;
-    try {
-      const { tokens, claims } = await service.refresh(refreshToken);
-      setAuthCookies(res as Response, tokens);
-      res.json({ success: true, user: buildUserFromClaims(claims) });
-    } catch (err) {
-      // Clear invalid refresh token cookie on any auth failure.
-      clearRefreshCookie(res as Response);
-      throw err;
-    }
-  });
 
-  // Logout — PUBLIC on purpose: must work even with an expired access token.
-  // Both auth cookies are httpOnly → JS cannot clear them; only the server
-  // can. Clearing them is the auth boundary (the refresh token becomes
-  // unreachable to the browser even if still valid at the IdP).
-  const logout: RequestHandler = asyncHandler(async (_req, res) => {
-    res.clearCookie("access_token", { path: "/" });
-    clearRefreshCookie(res as Response);
-    res.json({ success: true });
-  });
 
   const updateMe: RequestHandler = asyncHandler(async (req, res) => {
     const userId = requireUserId(req);
@@ -198,14 +168,6 @@ export function authSessionRouter() {
    * which login methods to show. No secrets, no endpoint URLs.
    * `GET /api/v1/auth/config`
    */
-  const getAuthConfigPublic: RequestHandler = asyncHandler(async (_req, res) => {
-    const cfg = getAuthConfig();
-    res.json({
-      enable_webauthn: cfg.enable_webauthn,
-      passkey_required: cfg.passkey_required,
-      enable_mfa: cfg.enable_mfa,
-    });
-  });
 
   // ─── User preferences (self-service KV — AUTHENTICATED_USER) ────────────
   //
@@ -265,31 +227,62 @@ export function authSessionRouter() {
     res.json({ success: true });
   });
 
+  const submitMcpOauthConsent: RequestHandler = asyncHandler(async (req, res) => {
+    const userId = requireUserId(req);
+    const body = req.body as z.infer<typeof McpOauthConsentSchema>;
+    const identity = {
+      user_uuid: userId,
+      idp_code: req.user?.idp_code,
+      idp_username: req.user?.idp_username ?? undefined,
+    };
+
+    try {
+      if (body.decision === "approve") {
+        const tx = await approveOauthTransaction(body.transaction_id, identity);
+        if (!tx) {
+          throw new ValidationError("Invalid, expired, or already-used OAuth transaction", {
+            internal_code: "MCP_OAUTH_TRANSACTION_INVALID",
+          });
+        }
+        res.json({ success: true, decision: "approved", transaction_id: tx.transaction_id });
+        return;
+      }
+
+      const tx = await denyOauthTransaction(body.transaction_id);
+      if (!tx) {
+        throw new ValidationError("Invalid, expired, or already-used OAuth transaction", {
+          internal_code: "MCP_OAUTH_TRANSACTION_INVALID",
+        });
+      }
+      const redirectParams = new URLSearchParams({
+        error: "access_denied",
+        error_description: "The user denied the authorization request",
+        ...(tx.client_state ? { state: tx.client_state } : {}),
+      });
+      res.json({
+        success: true,
+        decision: "denied",
+        redirect_uri: `${tx.client_redirect_uri}?${redirectParams.toString()}`,
+      });
+    } catch (err) {
+      if (err instanceof ApiError) throw err;
+      throw new ApiError(
+        "/errors/mcp-oauth-consent-unavailable",
+        "OAuth consent unavailable",
+        503,
+        err instanceof Error ? err.message : "OAuth transaction store unavailable",
+        { internal_code: "MCP_OAUTH_TRANSACTION_STORE_UNAVAILABLE" },
+      );
+    }
+  });
+
   registerRoutes(router, [
     {
       method: "post",
-      path: "/api/v1/auth/login",
-      permission: rbacHandler([Permission.PUBLIC]),
-      middlewares: [validateBody(LoginBodySchema)],
-      handler: login,
-    },
-    {
-      method: "post",
-      path: "/api/v1/auth/refresh",
-      permission: rbacHandler([Permission.PUBLIC]),
-      handler: refresh,
-    },
-    {
-      method: "post",
-      path: "/api/v1/auth/logout",
-      permission: rbacHandler([Permission.PUBLIC]),
-      handler: logout,
-    },
-    {
-      method: "get",
-      path: "/api/v1/auth/config",
-      permission: rbacHandler([Permission.PUBLIC]),
-      handler: getAuthConfigPublic,
+      path: "/api/v1/auth/mcp-oauth-consent",
+      permission: rbacHandler([Permission.AUTHENTICATED_USER]),
+      middlewares: [validateBody(McpOauthConsentSchema)],
+      handler: submitMcpOauthConsent,
     },
     {
       method: "patch",

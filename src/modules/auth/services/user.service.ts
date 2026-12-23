@@ -280,6 +280,40 @@ export class UserService extends DomainService<UserProfileDetailDto> {
     return row ? this.toDto(row) : null;
   }
 
+  /** Minimal internal projection for login-security reactions — never exposed on HTTP. */
+  async getByLoginIdentity(identity: string, idpOrg: string): Promise<{
+    uuid: string;
+    email?: string;
+    display_name?: string;
+    idp_username?: string;
+    idp_org?: string;
+  } | null> {
+    const projection = (row: Record<string, unknown> | null) => row ? {
+      uuid: row.uuid as string,
+      email: row.email as string | undefined,
+      display_name: row.display_name as string | undefined,
+      idp_username: row.idp_username as string | undefined,
+      idp_org: row.idp_org as string | undefined,
+    } : null;
+    const byUsername = await this.svc.find<Record<string, unknown>>(null, {
+      filters: [
+        Filter.fieldValue(field(UserProfileEntity, "idp_username" as any), "=", identity),
+        Filter.fieldValue(field(UserProfileEntity, "idp_org" as any), "=", idpOrg),
+      ] as any,
+      throwIfNotFound: false,
+    });
+    if (byUsername) return projection(byUsername);
+    if (!identity.includes("@")) return null;
+    const byEmail = await this.svc.find<Record<string, unknown>>(null, {
+      filters: [
+        Filter.fieldValue(field(UserProfileEntity, "email" as any), "=", identity),
+        Filter.fieldValue(field(UserProfileEntity, "idp_org" as any), "=", idpOrg),
+      ] as any,
+      throwIfNotFound: false,
+    });
+    return projection(byEmail);
+  }
+
   // --- Profile writes --------------------------------------------------------
 
   async createProfile(data: {

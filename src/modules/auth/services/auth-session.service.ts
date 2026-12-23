@@ -26,8 +26,11 @@
 import { getAuthConfig } from "../config.js";
 import { UserService } from "./user.service.js";
 import { CasdoorService } from "./casdoor.service.js";
-import { requireActor } from "@primebrick/sdk";
+import { logger, requireActor } from "@primebrick/sdk";
 import { DAL_NOW } from "@primebrick/dal-pg";
+import { getCachePort } from "../../../cache/cache-port-holder.js";
+import { UserPreferencesService } from "./user-preferences.service.js";
+import { emitUserLockedForLoginFailure } from "./user-locked-events.js";
 import {
   ApiError,
   NotFoundError,
@@ -109,6 +112,38 @@ export class AuthSessionService {
 
     if (!response.ok) {
       const errorText = await response.text();
+      try {
+        await emitUserLockedForLoginFailure({
+          attempted_username: input.username,
+          idp_org: cfg.idp_organization!,
+          failure_reason: errorText,
+        }, {
+          find_user: (identity, org) => this.users.getByLoginIdentity(identity, org),
+          find_ui_locale: async (userUuid) =>
+            (await new UserPreferencesService().findByKey(userUuid, "ui_locale"))?.value,
+          // Lockout duration facts at the IDP source: this Casdoor's frozen
+          // message never carries the duration inline, but the grant
+          // application reports it — `failedSigninFrozenTime` on
+          // admin/primebrick-api (the OAuth-grant app, never the machine one —
+          // casdoor-integration.md). Onset-gated: one read per freeze window.
+          find_locked_minutes: async () => {
+            const client = await this.casdoor.getClient();
+            const app = await client?.getApplication("primebrick-api", "admin");
+            const minutes = Number(app?.failedSigninFrozenTime ?? 0);
+            return minutes > 0 ? minutes : undefined;
+          },
+          acquire_onset: async (key, ttlMs) => {
+            const port = getCachePort();
+            if (!port) {
+              logger.warn("Redis cache unavailable — USER_LOCKED onset dedupe degraded", { tags: ["auth"] });
+              return true;
+            }
+            return port.setIfAbsent(key, { purpose: "user_locked" }, ttlMs);
+          },
+        });
+      } catch (error) {
+        logger.warn(`USER_LOCKED emission failed best-effort: ${error}`, { tags: ["auth"] });
+      }
       // Insert FAILED login auth event (best-effort, non-blocking).
       // No JWT → no resolvable user UUID → user_profile_uuid is null,
       // attempted_username captures the username that was tried.
@@ -472,37 +507,28 @@ export class AuthSessionService {
   }
 
   /**
-   * Build an `ApiError` from a Casdoor error response, preserving the
-   * account-locked detection and the 400→401 status mapping.
+   * Build the uniform anti-enumeration `ApiError` for a failed Casdoor grant.
+   *
+   * R18 response-semantics uniforming: the wire NEVER carries the verbatim
+   * Casdoor reason — user-not-exists vs wrong-password vs account-locked vs
+   * the remaining-chances countdown were all distinguishable oracles (byte
+   * proof in `auth-uniform-responses.spec.ts`). The true reason is preserved
+   * in the audit plane instead: callers write the raw Casdoor error text to
+   * `auth_events.failure_reason` BEFORE this error is constructed. The error
+   * must stay byte-uniform across every failure mode — do not reintroduce
+   * parsing branches that alter detail/internal_code (the lock detection for
+   * the future USER_LOCKED event belongs to the event emission path, never
+   * to the wire).
    */
   private casdoorAuthError(errorText: string, httpStatus: number, instance: string): ApiError {
-    let errorDetail = "Authentication failed";
-    let errorCode = "AUTH_FAILED";
-    try {
-      const errorJson = JSON.parse(errorText);
-      errorDetail = errorJson.error_description || errorJson.error || errorDetail;
-      errorCode = errorJson.error || errorCode;
-
-      if (errorJson.error === "invalid_grant" && errorJson.error_description) {
-        const desc: string = errorJson.error_description;
-        if (desc.includes("too many times")) {
-          const minutesMatch = desc.match(/wait for (\d+) minutes/);
-          const minutes = minutesMatch ? parseInt(minutesMatch[1]!, 10) : 0;
-          errorCode = "account_locked";
-          errorDetail = `Account locked due to too many failed attempts. Wait ${minutes} minutes.`;
-        }
-      }
-    } catch {
-      errorDetail = errorText || errorDetail;
-    }
-
+    void errorText; // parsed upstream into the audit plane — never forwarded
     const mappedStatus = httpStatus === 400 ? 401 : httpStatus;
     return new ApiError(
       "/errors/authentication-failed",
       instance === "/api/v1/auth/refresh" ? "Token refresh failed" : "Authentication failed",
       mappedStatus,
-      errorDetail,
-      { instance, internal_code: errorCode, severity: "HIGH" },
+      "Invalid credentials",
+      { instance, internal_code: "AUTH_FAILED", severity: "HIGH" },
     );
   }
 }

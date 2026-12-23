@@ -22,10 +22,10 @@
  *   This service is stateless (no in-memory maps). All state is in PG or Casdoor.
  */
 
-import { createHmac, createHash, randomBytes, randomUUID } from "crypto";
+import { createHmac, createHash, randomUUID } from "crypto";
 import { SignJWT, jwtVerify, type JWTPayload } from "jose";
 
-import { runAsSystem } from "@primebrick/sdk";
+import { runAsSystem, getVaultSecrets } from "@primebrick/sdk";
 import { getCachePort } from "../../../cache/cache-port-holder.js";
 import { getAuthConfig } from "../config.js";
 import { getConfigEntriesService } from "./config-entries.service.js";
@@ -400,7 +400,11 @@ export class MfaService extends DomainService<Record<string, unknown>> {
     expires_at: Date;
   }): Promise<void> {
     // created_by/updated_by stamp via the resolved session actor.
-    await this.svc.create({
+    // Cross-entity door: `this.svc` is bound to UserMfaFactorEntity — writing
+    // through it routes the authorization payload at the wrong table (the
+    // ab61a9b consolidation regression). The authorization entity is the
+    // only correct target.
+    await this.svcFor(MfaActionAuthorizationEntity).create({
       jti: data.jti,
       user_profile_uuid: data.user_profile_uuid,
       action: data.action,
@@ -435,7 +439,7 @@ export class MfaService extends DomainService<Record<string, unknown>> {
     const existing = await this.findActionAuthorizationByJti(jti);
     if (!existing) return;
     // Match by uuid — the row was just read by jti, equivalent and strict.
-    await this.svc.update(existing.uuid, {
+    await this.svcFor(MfaActionAuthorizationEntity).update(existing.uuid, {
       used_at: DAL_NOW,
       version: existing.version,
     });
@@ -483,24 +487,15 @@ export class MfaService extends DomainService<Record<string, unknown>> {
   }
 
   /**
-   * Get the MFA challenge signing secret from the DB.
-   * Auto-generates a 32-byte hex secret if missing (same pattern as
-   * `notification_alert_secret` in invitation.service.ts).
+   * Get the MFA challenge signing secret — vault custody ONLY
+   * (arch-vault-kms V2, generate-pure class): the boot generates fresh
+   * material and seals it; the plaintext never lives in config and the
+   * write-back auto-generation that used to persist it here is dead.
+   * Fail-closed: a missing secret throws naming the key — a challenge
+   * signed with guesswork would be worse than no challenge.
    */
   private async getMfaChallengeSecret(): Promise<string> {
-    const svc = getConfigEntriesService();
-    let row = await svc.findByKey("mfa_challenge_signing_secret");
-    if (!row || !row.value || row.value.trim() === "") {
-      const secret = randomBytes(32).toString("hex");
-      // The verify endpoint is PUBLIC (no session context) — wrap in runAsSystem
-      // so the upsert's audit fields can be set.
-      await runAsSystem(() => svc.createEntry(
-        { key: "mfa_challenge_signing_secret", value: secret, type: "secret" },
-        "system",
-      ));
-      return secret;
-    }
-    return row.value;
+    return getVaultSecrets().require("mfa_challenge_signing_secret");
   }
 
   /**
